@@ -34,6 +34,7 @@ Ma kayn 7ta clé wla mot de passe li tzid: les clés dyal notifications kaytsawb
 | `public/core.js` | L 7sab dyal goals w messages dyal notifications |
 | `public/app.js` | Les pages |
 | `public/i18n.js` | Ga3 les textes, b 3 loghat |
+| `public/icons.js` | Icons dyal goals |
 | `public/vendor/` | Three.js (l'moteur dyal 3D) |
 | `public/scene.js` | Logo 3D |
 | `public/charts.js` | Charts |

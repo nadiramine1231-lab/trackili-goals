@@ -2,6 +2,7 @@ import * as C from './core.js';
 import { lineChart, barChart, dayGrid } from './charts.js';
 import { LANGS, strings, dayLabel as dayText } from './i18n.js';
 import { markSVG } from './logo.js';
+import { ICONS, iconSVG } from './icons.js';
 
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];
@@ -107,10 +108,11 @@ function groups(list) {
   return [...m].sort((a, b) => !a[0] - !b[0]);
 }
 
+const goalIcon = (g) => (g.type === 'result' ? `<i class="g-ic">${iconSVG(g.icon)}</i>` : '');
 const goalHead = (g, d) => {
   const st = C.status(g, d);
   return `<button class="goal-head" data-act="open" data-id="${g.id}">
-      <span class="g-title">${esc(g.title)}</span><span class="g-pct">${pct(st.pct)}</span>
+      <span class="g-title">${goalIcon(g)}<span>${esc(g.title)}</span></span><span class="g-pct">${pct(st.pct)}</span>
       ${trace(st.pct, st.exp, st.key)}
       <span class="g-sub">${g.type === 'result' ? resultLine(g, d) : actionLine(g, d)}</span>${chip(st)}
     </button>`;
@@ -163,7 +165,7 @@ function dashboard(d) {
   const goals = C.live(state);
   if (!goals.length) {
     return `<section class="block"><h2>${T.ideasTitle}</h2><p class="muted">${T.ideasSub}</p>
-      <div class="ideas">${T.ideas.map((e, i) => `<button data-act="idea" data-i="${i}">${esc(e[0])}<small>${num(e[2])} → ${num(e[3])} ${esc(e[1])}</small></button>`).join('')}</div></section>`;
+      <div class="ideas">${T.ideas.map((e, i) => `<button data-act="idea" data-i="${i}"><i class="g-ic">${iconSVG(e[5])}</i><span>${esc(e[0])}<small>${num(e[2])} → ${num(e[3])} ${esc(e[1])}</small></span></button>`).join('')}</div></section>`;
   }
   const todo = C.todayActions(state, d), rw = C.reviewWeek(state, d), top = C.topGoals(state), acts = goals.filter((g) => g.type === 'action');
   const o = C.overall(state, d), week = C.weekWork(state, C.weekStart(d));
@@ -182,7 +184,7 @@ function dashboard(d) {
   });
   return `${banner}<div class="tiles">${tile(pct(o.plan), T.tilePlan)}${tile(week ? `${week.done}/${week.plan}` : '0', T.tileWeek)}${tile(`${good}/${top.length}`, T.tileTrack)}${tile(num(Math.max(0, C.diff(C.maxDate(d, C.YEAR_START), C.YEAR_END) + 1)), T.tileLeft)}</div>
   <div class="cols">
-    <section class="card"><h2>${T.today}</h2>${todo.length ? groups(todo).map(([r, list]) => `<p class="group">${r ? esc(r.title) : T.noResult}</p><ul class="tasks">${list.map((g) => actionRow(g, d)).join('')}</ul>`).join('')
+    <section class="card"><h2>${T.today}</h2>${todo.length ? groups(todo).map(([r, list]) => `<p class="group">${r ? iconSVG(r.icon) + esc(r.title) : T.noResult}</p><ul class="tasks">${list.map((g) => actionRow(g, d)).join('')}</ul>`).join('')
     : `<p class="muted">${acts.length ? T.todayDone : T.todayNone}</p><a class="link" href="#goals">${T.seeGoals}</a>`}</section>
     <section class="card"><h2>${T.whereYouAre}</h2><p class="muted mark-note"><i></i>${T.markNote}</p><div class="goals">${top.map((g) => goalHead(g, d)).join('')}</div></section>
   </div>
@@ -243,7 +245,7 @@ function reviewView(d) {
   const solo = acts.filter((a) => !res.some((g) => g.id === a.parent));
   return `<header class="page"><h1>${T.sundayTitle}</h1><p class="muted">${T.weekOf(dayLabel(rw.week), dayLabel(end))} ${rw.reviewed ? T.already : rw.early ? T.early : ''}</p></header>
   ${res.length + acts.length ? `<form id="review" data-week="${rw.week}" data-at="${at}"><p class="lead">${T.sundayHow}</p>
-    ${res.map((g) => `<section class="card"><h2>${esc(g.title)}</h2>
+    ${res.map((g) => `<section class="card"><h2 class="with-ic">${goalIcon(g)}<span>${esc(g.title)}</span></h2>
       <label class="rv"><span class="t">${T.numberNow}</span><span class="s">${esc(T.lastTime(num(C.valueAt(g, at)) + unit(g), num(g.target) + unit(g)))}</span>
       <span class="field"><input inputmode="decimal" autocomplete="off" data-draft="${g.id}" value="${esc(draft[g.id] ?? '')}" placeholder="${num(C.valueAt(g, at))}"><em>${esc(g.unit)}</em></span></label>
       ${acts.filter((a) => a.parent === g.id).map(days).join('')}</section>`).join('')}
@@ -288,7 +290,7 @@ function goalSheet(g, d) {
   const st = C.status(g, d), result = g.type === 'result', kids = result ? C.childrenOf(state, g.id) : [], parent = goal(g.parent);
   const entries = [...(g.entries || [])].sort((a, b) => (a.d < b.d ? 1 : -1));
   return `${sheetTop(result ? T.goal : parent ? esc(T.actionFor(parent.title)) : T.action)}
-  <h2>${esc(g.title)}</h2>
+  <h2 class="with-ic">${goalIcon(g)}<span>${esc(g.title)}</span></h2>
   <p class="big ${st.key}"><span>${Math.round(st.pct * 100)}</span><sup>%</sup></p>
   ${trace(st.pct, st.exp, st.key)}<div class="between"><span class="g-sub">${result ? resultLine(g, d) : actionLine(g, d)}</span>${chip(st)}</div>
   ${st.key !== 'done' ? `<p class="need">${T.fromNow} ${esc(need(g, d))}.</p>` : ''}
@@ -312,6 +314,7 @@ function formSheet({ g = {}, type, parent, idea }) {
     const cell = (name, l, help, v, more) => `<label class="stack">${l}<input name="${name}" value="${esc(v)}" ${more}><small>${help}</small></label>`;
     return `${sheetTop(label)}<form id="goal-form" data-id="${g.id || ''}" data-type="result" novalidate>
     <label class="stack">${T.fGoal}<input name="title" maxlength="80" value="${esc(g.title)}" placeholder="${T.fGoalEx}"><small>${T.fGoalHelp}</small></label>
+    <fieldset><legend>${T.fIcon}</legend><div class="icons">${Object.keys(ICONS).map((k) => `<label title="${T.icons[k]}"><input type="radio" name="icon" value="${k}" aria-label="${T.icons[k]}" ${k === (ICONS[g.icon] ? g.icon : 'target') ? 'checked' : ''}><span>${iconSVG(k)}</span></label>`).join('')}</div></fieldset>
     <fieldset><legend>${T.fNumbers}</legend><div class="three">
       ${cell('start', T.fStart, T.fStartHelp, g.start === undefined ? '' : num(g.start), 'inputmode="decimal" autocomplete="off" placeholder="0"')}
       ${cell('target', T.fTarget, T.fTargetHelp, g.target === undefined ? '' : num(g.target), `inputmode="decimal" autocomplete="off" placeholder="${num(3000)}"`)}
@@ -414,7 +417,7 @@ const acts = {
   open: (b) => openSheet({ goal: b.dataset.id }),
   close: () => $('#dlg').close(),
   new: (b) => openSheet({ type: b.dataset.type, parent: b.dataset.parent }),
-  idea: (b) => { const [title, u, start, target, action] = T.ideas[b.dataset.i]; openSheet({ g: { type: 'result', title, unit: u, start, target }, idea: action }); },
+  idea: (b) => { const [title, u, start, target, action, icon] = T.ideas[b.dataset.i]; openSheet({ g: { type: 'result', title, unit: u, start, target, icon }, idea: action }); },
   lang: (b) => {
     state.settings = { ...state.settings, lang: b.dataset.lang, u: Date.now() };
     const at = b.closest('#langs') ? '#langs' : '#view';
@@ -509,7 +512,7 @@ function submitGoal(f) {
   if (!v.deadline || v.deadline <= g.from) { err.textContent = T.eDate; return; }
   const next = { title, deadline: v.deadline };
   if (g.type === 'result') {
-    next.why = v.why.trim(); next.start = parseNum(v.start || '0'); next.target = parseNum(v.target); next.unit = v.unit.trim();
+    next.why = v.why.trim(); next.icon = v.icon; next.start = parseNum(v.start || '0'); next.target = parseNum(v.target); next.unit = v.unit.trim();
     if (next.start === null || next.target === null) { err.textContent = T.eNum; return; }
     if (next.start === next.target) { err.textContent = T.eSame; return; }
   } else { next.perWeek = Number(v.perWeek); next.parent = v.parent || null; }
