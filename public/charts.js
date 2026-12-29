@@ -26,7 +26,7 @@ export function lineChart(el, { from, to, y0, y1, pts, exp, fmt, label, T, now, 
     const k = Math.max(1, exp.findIndex((e) => e[0] >= d)), [a, b] = [exp[k - 1], exp[k]];
     return a[1] + (b[1] - a[1]) * Math.min(1, Math.max(0, diff(a[0], d) / Math.max(1, diff(a[0], b[0]))));
   };
-  let s = `<defs><linearGradient id="fill-${el.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#35d8ff" stop-opacity=".32"/><stop offset="1" stop-color="#35d8ff" stop-opacity="0"/></linearGradient></defs>`;
+  let s = `<defs><linearGradient id="fill-${el.id}" x1="0" y1="0" x2="0" y2="1"><stop class="fill-stop" offset="0" stop-opacity=".34"/><stop class="fill-stop" offset="1" stop-opacity="0"/></linearGradient></defs>`;
   for (let i = 0; i <= 4; i++) {
     const v = y0 + ((y1 - y0) * i) / 4;
     s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 10}" y="${y(v) + 4}" text-anchor="end">${esc(fmt(v, true))}</text>`;
@@ -62,19 +62,19 @@ export function lineChart(el, { from, to, y0, y1, pts, exp, fmt, label, T, now, 
   svg.addEventListener('pointerleave', () => { cross.setAttribute('hidden', ''); tip.hidden = true; });
 }
 
-// bars: [{label, done, plan, now, tip}]. Kola bar: l khlfiya hiya l plan, l 3amer howa li tdar.
-export function barChart(el, { bars, label, height = 220 }) {
+// bars: [{label, done, plan, now, tip, text}]. Kola bar: l khlfiya hiya l plan, l 3amer howa li tdar.
+export function barChart(el, { bars, label, every = 0, height = 220 }) {
   const W = Math.max(260, el.clientWidth), H = height, top = 26, B = 30;
   const step = W / bars.length, w = Math.min(34, step - 6), full = H - B - top;
   const shape = (cx, h, c) => { const r = Math.min(5, h, w / 2); return `<path class="${c}" d="M${cx - w / 2} ${H - B}v${-(h - r)}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>`; };
-  const every = Math.ceil(50 / step), last = Math.max(0, bars.findIndex((b) => b.now));
+  const each = every || Math.ceil(50 / step), last = Math.max(0, bars.findIndex((b) => b.now));
   let s = '';
   bars.forEach((b, i) => {
     const cx = step * (i + 0.5), v = b.plan ? Math.min(1, b.done / b.plan) : 0;
     s += shape(cx, full, 'bar-track');
     if (v > 0) s += shape(cx, Math.max(4, full * v), `bar${b.now ? ' now' : ''}`);
-    if (b.plan && (step >= 38 || b.now)) s += `<text class="${b.now ? 'strong' : ''}" x="${cx}" y="${top - 9}" text-anchor="middle">${b.done}/${b.plan}</text>`;
-    if (Math.abs(last - i) % every === 0) s += `<text x="${cx}" y="${H - 8}" text-anchor="${i === 0 && step < 50 ? 'start' : i === bars.length - 1 && step < 50 ? 'end' : 'middle'}" ${i === 0 && step < 50 ? `dx="${-w / 2}"` : i === bars.length - 1 && step < 50 ? `dx="${w / 2}"` : ''}>${esc(b.label)}</text>`;
+    if (b.plan && (step >= 38 || b.now)) s += `<text class="${b.now ? 'strong' : ''}" x="${cx}" y="${top - 9}" text-anchor="middle">${b.text ?? `${b.done}/${b.plan}`}</text>`;
+    if (Math.abs(last - i) % each === 0) s += `<text x="${cx}" y="${H - 8}" text-anchor="${i === 0 && step < 50 ? 'start' : i === bars.length - 1 && step < 50 ? 'end' : 'middle'}" ${i === 0 && step < 50 ? `dx="${-w / 2}"` : i === bars.length - 1 && step < 50 ? `dx="${w / 2}"` : ''}>${esc(b.label)}</text>`;
     s += `<rect class="hit" data-i="${i}" x="${cx - step / 2}" y="0" width="${step}" height="${H - B}" fill="transparent"/>`;
   });
   const { svg, tip } = frame(el, s, W, H, label);

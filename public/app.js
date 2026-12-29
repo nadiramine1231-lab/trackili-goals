@@ -2,6 +2,7 @@ import * as C from './core.js';
 import { lineChart, barChart, dayGrid } from './charts.js';
 import { LANGS, strings, dayLabel as dayText } from './i18n.js';
 import { markSVG } from './logo.js';
+import * as G from './game.js';
 import { ICONS, iconSVG } from './icons.js';
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -42,6 +43,7 @@ function newCode() {
 function save() {
   localStorage.setItem(KEY, JSON.stringify(state));
   render();
+  celebrateNew();
   clearTimeout(save.t);
   save.t = setTimeout(sync, 900);
 }
@@ -54,6 +56,7 @@ async function api(path, opts = {}) {
   return r.json();
 }
 async function sync() {
+  let done = false;
   try {
     const { state: remote } = await api('sync');
     const merged = C.merge(state, remote);
@@ -63,18 +66,46 @@ async function sync() {
     if (JSON.stringify(merged) !== JSON.stringify(remote)) await api('sync', { method: 'PUT', body: JSON.stringify(merged) });
     const at = new Date();
     syncInfo = () => T.syncOk(at.toLocaleTimeString(T.locale, { hour: '2-digit', minute: '2-digit' }));
-    if (changed) render();
+    if (changed) { render(); won = G.game(state, today()); }
+    done = true;
   } catch {
     const on = navigator.onLine;
     syncInfo = () => (on ? T.syncErr : T.syncOff);
   }
   const el = $('#sync-info');
   if (el) el.textContent = syncInfo();
+  return done;
+}
+
+// Popover bach yban fo9 l fenêtre
+function raise(el) { try { if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); void el.offsetWidth; } catch { /* navigateur 9dim */ } }
+
+// Mlli tosel l étape, badge wla level jdid
+let won = null;
+function celebrateNew() {
+  const now = G.game(state, today()), old = won;
+  won = now;
+  if (!old) return;
+  const up = C.live(state).find((g) => g.type === 'result' && (now.quarters[g.id] || 0) > (old.quarters[g.id] ?? now.quarters[g.id]));
+  const badge = now.badges.find((b, i) => b.on && !old.badges[i].on);
+  if (up && now.quarters[up.id] >= 4) celebrate('trophy', T.wonGoal(up.title), up.reward ? T.reward(up.reward) : T.wonGoalSub);
+  else if (up) celebrate(up.icon || 'target', T.wonQuarter(pct(now.quarters[up.id] / 4), up.title), T.wonQuarterSub);
+  else if (badge) celebrate(badge.icon, T.wonBadge(T.badge[badge.key][0]), T.badge[badge.key][1]);
+  else if (now.level > old.level) celebrate('sparkles', T.wonLevel(now.level), T.wonLevelSub);
+}
+function celebrate(icon, title, sub) {
+  const el = $('#won'), colors = ['#35d8ff', '#ff8a1f', '#0aac23', '#e24d8b', '#9887ef', '#ffc24d'];
+  el.innerHTML = `<div class="won-card"><i class="g-ic">${iconSVG(icon)}</i><b>${esc(title)}</b><span>${esc(sub)}</span></div>${Array.from({ length: 36 }, (_, i) => `<i class="bit" style="--x:${Math.round(Math.cos(i * 2.4) * (90 + (i * 37) % 140))}px;--y:${Math.round(Math.sin(i * 2.4) * (80 + (i * 53) % 150))}px;--r:${i * 47}deg;background:${colors[i % 4]}"></i>`).join('')}`;
+  raise(el);
+  scene?.pulse();
+  clearTimeout(celebrate.t);
+  celebrate.t = setTimeout(() => { try { el.hidePopover(); } catch { /* */ } }, 3400);
 }
 
 function toast(t) {
   const el = $('#toast');
   el.textContent = t;
+  raise(el);
   el.classList.add('on');
   clearTimeout(toast.t);
   toast.t = setTimeout(() => el.classList.remove('on'), 2800);
@@ -97,7 +128,8 @@ function actionRow(g, d) {
   const on = C.isDoneOn(g, d);
   return `<li class="task ${on ? 'on' : ''}">
     <button class="tick" data-act="tick" data-id="${g.id}" data-d="${d}" aria-pressed="${on}" aria-label="${esc(g.title)}"><i></i></button>
-    <button class="task-body" data-act="open" data-id="${g.id}"><span class="t">${esc(g.title)}</span><span class="s">${actionLine(g, d)}</span></button>
+    <button class="task-body" data-act="open" data-id="${g.id}"><span class="t">${esc(g.title)}</span><span class="s">${actionLine(g, d)}${G.weekStreak(g, d) > 1 ? `<em class="run">${iconSVG('flame')}${G.weekStreak(g, d)}</em>` : ''}</span></button>
+    ${on ? '' : `<button class="play" data-act="focus-new" data-id="${g.id}" aria-label="${esc(T.focusOn(g.title))}">${iconSVG('timer')}</button>`}
   </li>`;
 }
 
@@ -108,11 +140,12 @@ function groups(list) {
   return [...m].sort((a, b) => !a[0] - !b[0]);
 }
 
-const goalIcon = (g) => (g.type === 'result' ? `<i class="g-ic">${iconSVG(g.icon)}</i>` : '');
+const tint = (g) => `style="--c:${G.colorOf(g?.type === 'action' ? goal(g.parent) : g)}"`;
+const goalIcon = (g) => (g.type === 'result' ? `<i class="g-ic" ${tint(g)}>${iconSVG(g.icon)}</i>` : '');
 const goalHead = (g, d) => {
   const st = C.status(g, d);
-  return `<button class="goal-head" data-act="open" data-id="${g.id}">
-      <span class="g-title">${goalIcon(g)}<span>${esc(g.title)}</span></span><span class="g-pct">${pct(st.pct)}</span>
+  return `<button class="goal-head" ${tint(g)} data-act="open" data-id="${g.id}">
+      <span class="g-title">${goalIcon(g)}<span>${esc(g.title)}${g.pin ? `<small class="main-tag">${iconSVG('pin')}${T.mainGoal}</small>` : ''}</span></span><span class="g-pct">${pct(st.pct)}</span>
       ${trace(st.pct, st.exp, st.key)}
       <span class="g-sub">${g.type === 'result' ? resultLine(g, d) : actionLine(g, d)}</span>${chip(st)}
     </button>`;
@@ -129,7 +162,8 @@ function goalCard(g, d) {
 /* ---------- Dashboard ---------- */
 function heroText(d) {
   const goals = C.live(state), before = C.diff(d, C.YEAR_START);
-  const count = before > 0 ? T.daysTo(before, C.YEAR) : d <= C.YEAR_END ? T.dayOf(1 - before) : T.yearOver(C.YEAR);
+  const hi = state.settings.name ? `${esc(T.hi(state.settings.name))} · ` : '';
+  const count = hi + (before > 0 ? T.daysTo(before, C.YEAR) : d <= C.YEAR_END ? T.dayOf(1 - before) : T.yearOver(C.YEAR));
   if (!goals.length) {
     return `<p class="count">${count}</p><h1>${T.startTitle(C.YEAR)}</h1>
       <p class="lead">${T.startLead}</p>
@@ -161,17 +195,34 @@ function gridMonths() {
 }
 const table = (head, rows) => (rows.length ? `<details><summary>${T.numbers}</summary><table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></details>` : '');
 
+const pinned = (list) => [...list].sort((a, b) => !!b.pin - !!a.pin);
+const plans = () => `<div class="ideas">${T.ideas.map((e, i) => `<button data-act="idea" data-i="${i}" style="--c:${G.COLORS[e[5]]}"><i class="g-ic">${iconSVG(e[4])}</i><span>${esc(e[0])}<small>${num(e[2])} → ${num(e[3])} ${esc(e[1])}</small></span></button>`).join('')}</div>`;
+
+// Haja we7da: chno ahemm haja tdirha daba
+function coach(d, todo) {
+  const left = todo.filter((g) => !C.isDoneOn(g, d)), res = C.live(state).filter((g) => g.type === 'result' && C.status(g, d).key !== 'done');
+  const empty = res.find((g) => !C.childrenOf(state, g.id).length);
+  const late = res.map((g) => ({ g, st: C.status(g, d) })).filter((x) => x.st.key.includes('late')).sort((a, b) => a.st.days - b.st.days).map((x) => ({ g: x.g, a: left.find((l) => l.parent === x.g.id) })).find((x) => x.a);
+  const go = (a) => `<button class="btn" data-act="focus-new" data-id="${a.id}">${iconSVG('timer')}${T.focus}</button><button class="btn ghost" data-act="tick" data-id="${a.id}" data-d="${d}">${T.markDone}</button>`;
+  if (late) return [T.coachLate(late.g.title, late.a.title), go(late.a)];
+  if (empty) return [T.coachNoAction(empty.title), `<button class="btn" data-act="new" data-type="action" data-parent="${empty.id}">+ ${T.addAction}</button>`];
+  if (left.length) return [T.coachNext(left.length, left[0].title), go(left[0])];
+  return [todo.length ? T.coachDone : T.coachRest, ''];
+}
+const levelBar = (m) => `<div class="lvl"><b>${T.level(m.level)}</b><span>${T.points(num(m.points))}</span></div>
+  <div class="meter" role="img" aria-label="${T.toNext(num(m.next - m.points), m.level + 1)}"><i style="width:${((m.points - m.from) / (m.next - m.from)) * 100}%"></i></div><p class="muted">${T.toNext(num(m.next - m.points), m.level + 1)}</p>`;
+
 function dashboard(d) {
   const goals = C.live(state);
   if (!goals.length) {
     return `<section class="block"><h2>${T.ideasTitle}</h2><p class="muted">${T.ideasSub}</p>
-      <div class="ideas">${T.ideas.map((e, i) => `<button data-act="idea" data-i="${i}"><i class="g-ic">${iconSVG(e[5])}</i><span>${esc(e[0])}<small>${num(e[2])} → ${num(e[3])} ${esc(e[1])}</small></span></button>`).join('')}</div></section>`;
+      ${plans()}</section>`;
   }
-  const todo = C.todayActions(state, d), rw = C.reviewWeek(state, d), top = C.topGoals(state), acts = goals.filter((g) => g.type === 'action');
+  const todo = C.todayActions(state, d), rw = C.reviewWeek(state, d), top = pinned(C.topGoals(state)), m = G.game(state, d), [say, go] = coach(d, todo), acts = goals.filter((g) => g.type === 'action');
   const o = C.overall(state, d), week = C.weekWork(state, C.weekStart(d));
   const good = top.filter((g) => !C.status(g, d).key.includes('late')).length;
   const banner = !rw.reviewed && !rw.early ? `<a class="banner" href="#sunday"><b>${T.updateDue}</b><span>${T.updateDueSub(dayLabel(rw.week), dayLabel(C.addDays(rw.week, 6)))}</span></a>` : '';
-  const tile = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+  const tile = (icon, c, v, l) => `<div class="tile" style="--c:${c}"><i class="g-ic">${iconSVG(icon)}</i><b>${v}</b><span>${l}</span></div>`;
   const months = [];
   for (let m = 1; m <= 12; m++) {
     const end = C.addDays(m === 12 ? `${C.YEAR + 1}-01-01` : `${C.YEAR}-${String(m + 1).padStart(2, '0')}-01`, -1), at = C.minDate(end, d);
@@ -182,9 +233,13 @@ function dashboard(d) {
     for (let x = `${m}-01`; x.startsWith(m) && x <= d; x = C.addDays(x, 1)) if (C.actionsOn(state, x)) n++;
     return [dayText(`${m}-01`, T).replace(/^\d+ /, ''), n];
   });
-  return `${banner}<div class="tiles">${tile(pct(o.plan), T.tilePlan)}${tile(week ? `${week.done}/${week.plan}` : '0', T.tileWeek)}${tile(`${good}/${top.length}`, T.tileTrack)}${tile(num(Math.max(0, C.diff(C.maxDate(d, C.YEAR_START), C.YEAR_END) + 1)), T.tileLeft)}</div>
+  return `${banner}<div class="tiles">${tile('target', G.COLORS.work, pct(o.plan), T.tilePlan)}${tile('check', G.COLORS.health, week ? `${week.done}/${week.plan}` : '0', T.tileWeek)}${tile('trending-up', G.COLORS.learning, `${good}/${top.length}`, T.tileTrack)}${tile('clock', G.COLORS.fun, num(Math.max(0, C.diff(C.maxDate(d, C.YEAR_START), C.YEAR_END) + 1)), T.tileLeft)}</div>
   <div class="cols">
-    <section class="card"><h2>${T.today}</h2>${todo.length ? groups(todo).map(([r, list]) => `<p class="group">${r ? iconSVG(r.icon) + esc(r.title) : T.noResult}</p><ul class="tasks">${list.map((g) => actionRow(g, d)).join('')}</ul>`).join('')
+    <section class="card coach"><h2>${T.coachTitle}</h2><p class="lead">${esc(say)}</p><div class="row">${go}</div></section>
+    <section class="card">${levelBar(m)}<div class="between"><span class="run big-run">${iconSVG('flame')}${T.streakDays(m.streak)}</span><a class="link" href="#progress">${T.seeProgress}</a></div></section>
+  </div>
+  <div class="cols">
+    <section class="card"><h2>${T.today}</h2>${todo.length ? groups(todo).map(([r, list]) => `<p class="group" ${tint(r)}>${r ? iconSVG(r.icon) + esc(r.title) : T.noResult}</p><ul class="tasks">${list.map((g) => actionRow(g, d)).join('')}</ul>`).join('')
     : `<p class="muted">${acts.length ? T.todayDone : T.todayNone}</p><a class="link" href="#goals">${T.seeGoals}</a>`}</section>
     <section class="card"><h2>${T.whereYouAre}</h2><p class="muted mark-note"><i></i>${T.markNote}</p><div class="goals">${top.map((g) => goalHead(g, d)).join('')}</div></section>
   </div>
@@ -218,12 +273,36 @@ function dashboardCharts(d) {
 }
 
 /* ---------- Goals ---------- */
+let area = '';
+const BADGE_COLOR = { star: G.COLORS.money, trophy: G.COLORS.money, flame: G.COLORS.fun, dumbbell: G.COLORS.health, target: G.COLORS.family, 'book-open': G.COLORS.learning, 'graduation-cap': G.COLORS.learning, timer: G.COLORS.faith };
+/* ---------- Progress ---------- */
+function progressView(d) {
+  const m = G.game(state, d), weeks = G.lastWeeks(state, d), areas = G.byArea(state, d), days = G.byWeekday(state);
+  const tile = (icon, c, v, l) => `<div class="tile" style="--c:${c}"><i class="g-ic">${iconSVG(icon)}</i><b>${v}</b><span>${l}</span></div>`;
+  const act = (x, label) => `<button class="insight" data-act="open" data-id="${x.g.id}"><span class="s">${label}</span><span class="t">${esc(x.g.title)}</span><span class="s">${T.last4(x.done, x.plan)}</span></button>`;
+  const weak = weeks.length > 1 && weeks.at(-1).pct < 1 && weeks.at(-1);
+  return `<header class="page"><h1>${T.progressTitle}</h1></header>
+  <section class="card">${levelBar(m)}<p class="muted how">${T.pointsHow}</p></section>
+  <div class="tiles">${tile('flame', G.COLORS.fun, m.streak, T.streakTile)}${tile('trophy', G.COLORS.money, m.best, T.bestStreak)}${tile('check', G.COLORS.health, num(m.ticks), T.totalDone)}${tile('clock', G.COLORS.learning, T.duration(m.mins), T.focusTotal)}</div>
+  <section class="card"><div class="between"><h2>${T.badgesTitle}</h2><span class="muted">${T.badgesGot(m.badges.filter((b) => b.on).length, m.badges.length)}</span></div>
+    <ul class="badges">${m.badges.map((b) => `<li class="${b.on ? 'on' : ''}" style="--c:${BADGE_COLOR[b.icon] || G.COLORS.work}"><i class="g-ic">${iconSVG(b.on ? b.icon : 'lock')}</i><b>${T.badge[b.key][0]}</b><span>${T.badge[b.key][1]}</span>${b.on ? '' : `<div class="meter"><i style="width:${(b.now / b.need) * 100}%"></i></div>`}</li>`).join('')}</ul></section>
+  <section class="card"><h2>${T.insightsTitle}</h2>${weeks.length ? `<div class="insights">${act(weeks[0], T.strong)}${weak ? act(weak, T.weak) : ''}</div>` : `<p class="muted">${T.insightsEmpty}</p>`}</section>
+  <div class="cols">
+    ${m.ticks ? `<section class="card"><h2>${T.weekdayTitle}</h2><p class="muted">${T.weekdaySub}</p><div class="chart" id="c-weekday"></div>${table([T.tableDay, T.doneCol], days.map((n, i) => [T.week[i], n]))}</section>` : ''}
+    ${areas.length ? `<section class="card"><h2>${T.areaTitle}</h2><p class="muted">${T.areaSub}</p><ul class="areas">${areas.map((a) => `<li style="--c:${G.COLORS[a.area]}">${iconSVG(G.AREAS[a.area])}<span class="t">${T.areas[a.area]}</span><b>${pct(a.pct)}</b><div class="meter"><i style="width:${a.pct * 100}%"></i></div><span class="s">${T.goalsN(a.n)}</span></li>`).join('')}</ul></section>` : ''}
+  </div>`;
+}
+
 function goalsView(d) {
-  const res = C.live(state).filter((g) => g.type === 'result'), solo = C.topGoals(state).filter((g) => g.type === 'action');
+  const all = C.live(state).filter((g) => g.type === 'result'), used = Object.keys(G.AREAS).filter((a) => all.some((g) => g.area === a));
+  if (!used.includes(area)) area = '';
+  const res = pinned(all.filter((g) => !area || g.area === area)), solo = C.topGoals(state).filter((g) => g.type === 'action');
   return `<header class="page"><h1>${T.goalsTitle(C.YEAR)}</h1><button class="btn" data-act="new" data-type="result">+ ${T.newGoal}</button></header>
+    ${used.length > 1 ? `<div class="filters" role="group" aria-label="${T.fArea}">${['', ...used].map((a) => `<button data-act="area" data-area="${a}" ${a ? `style="--c:${G.COLORS[a]}"` : ''} aria-pressed="${a === area}">${a ? iconSVG(G.AREAS[a]) + T.areas[a] : T.all}</button>`).join('')}</div>` : ''}
     ${!res.length && !solo.length ? `<p class="muted">${T.goalsEmpty}</p>` : ''}
     ${res.length ? `<p class="muted mark-note"><i></i>${T.markNote}</p><div class="goals full">${res.map((g) => goalCard(g, d)).join('')}</div>` : ''}
-    ${solo.length ? `<section class="block"><h2>${T.noResult}</h2><div class="goals full">${solo.map((g) => `<article class="card goal">${goalHead(g, d)}</article>`).join('')}</div></section>` : ''}`;
+    ${solo.length && !area ? `<section class="block"><h2>${T.noResult}</h2><div class="goals full">${solo.map((g) => `<article class="card goal">${goalHead(g, d)}</article>`).join('')}</div></section>` : ''}
+    <section class="block"><h2>${T.ideasTitle}</h2><p class="muted">${T.ideasSub}</p>${plans()}</section>`;
 }
 
 /* ---------- L7ed ---------- */
@@ -263,16 +342,64 @@ function settingsView() {
   const app = matchMedia('(display-mode: standalone)').matches;
   return `<header class="page"><h1>${T.settingsTitle}</h1></header>
   <section class="card"><h2>${T.language}</h2><p class="muted">${T.langSub}</p><div class="langs big-langs" role="group" aria-label="${T.language}">${langButtons(true)}</div></section>
+  <section class="card"><h2>${T.nameTitle}</h2><p class="muted">${T.nameSub}</p><form id="name-form" class="row"><input id="name" maxlength="30" autocomplete="given-name" value="${esc(state.settings.name || '')}" placeholder="${T.nameEx}" aria-label="${T.nameTitle}"><button class="btn">${T.save}</button></form></section>
+  <section class="card"><h2>${T.accountTitle}</h2>${logged() ? `<p class="muted">${T.accountOn}</p><p class="muted" id="sync-info">${esc(syncInfo())}</p>
+    <details><summary>${T.changePass}</summary><form id="pass-form" class="pass"><label class="stack">${T.oldPassword}<input type="password" name="pass" autocomplete="current-password" required></label><label class="stack">${T.newPassword}<input type="password" name="newPass" autocomplete="new-password" required><small>${T.passHelp}</small></label><p class="err" role="alert"></p><button class="btn">${T.changePass}</button></form></details>
+    <div class="row"><button class="btn ghost" data-act="logout">${T.logOut}</button></div>` : `<p class="muted">${T.accountOff}</p><div class="row"><button class="btn" data-act="login-open">${T.logIn}</button></div>`}</section>
   <section class="card"><h2>${T.notifTitle}</h2><p class="muted">${T.notifSub}</p>
     <div class="row"><label class="inline">${T.at} <select id="hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === state.settings.hour ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select></label>
     ${on ? `<button class="btn" data-act="push-test">${T.testNow}</button><button class="btn ghost" data-act="push-off">${T.turnOff}</button>` : `<button class="btn" data-act="push-on">${T.turnOn}</button>`}</div>
     <details><summary>${T.preview}</summary><p class="preview"></p></details></section>
   <section class="card"><h2>${T.appTitle}</h2><p class="muted">${app ? T.inApp : T.appHow}</p>${!app && installEvt ? `<div class="row"><button class="btn" data-act="install">${T.install}</button></div>` : ''}</section>
-  <section class="card"><h2>${T.syncTitle}</h2><p class="muted">${T.syncSub}</p>
+  ${logged() ? '' : `<section class="card"><h2>${T.syncTitle}</h2><p class="muted">${T.syncSub}</p>
     <div class="row"><code id="code">${esc(code)}</code><button class="btn ghost" data-act="copy">${T.copy}</button></div>
     <form id="join" class="row"><input id="join-code" autocomplete="off" placeholder="${T.otherCode}" aria-label="${T.otherCode}"><button class="btn ghost">${T.link}</button></form>
-    <p class="muted" id="sync-info">${esc(syncInfo())}</p></section>
+    <p class="muted" id="sync-info">${esc(syncInfo())}</p></section>`}
   <section class="card"><h2>${T.backupTitle}</h2><div class="row"><button class="btn ghost" data-act="export">${T.download}</button><label class="btn ghost">${T.restore}<input type="file" id="import" accept="application/json,.json" hidden></label></div></section>`;
+}
+
+/* ---------- Compte ---------- */
+const AUTH = 'trackili.auth'; // 'in' = dakhel, 'skip' = bla compte
+const logged = () => localStorage.getItem(AUTH) === 'in';
+let loginStep = '', firstPass = '';
+function drawLogin() {
+  const el = $('#login'), setup = loginStep === 'setup';
+  el.hidden = !loginStep;
+  document.body.classList.toggle('locked', !!loginStep);
+  $('main').inert = $('.nav').inert = !!loginStep;
+  if (!loginStep) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="langs" role="group" aria-label="${T.language}">${langButtons()}</div><form id="login-form" class="login-box"><div class="mark">${markSVG({ id: 'tkg-login' })}</div>
+    <h1>${setup ? T.setupTitle : T.loginTitle}</h1><p class="muted">${setup ? T.setupSub : T.loginSub}</p>
+    ${setup ? `<label class="stack">${T.nameTitle}<input name="name" maxlength="30" autocomplete="given-name" value="${esc(state.settings.name || '')}" placeholder="${T.nameEx}"><small>${T.nameSub}</small></label><input type="hidden" name="user" autocomplete="username" value="admin">
+      <label class="stack">${T.newPassword}<input type="password" name="newPass" autocomplete="new-password" required><small>${T.passHelp}</small></label>`
+    : `<label class="stack">${T.userName}<input name="user" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label class="stack">${T.password}<input type="password" name="pass" autocomplete="current-password" required></label>`}
+    <p class="err" role="alert"></p><button class="btn wide">${setup ? T.saveEnter : T.logIn}</button>
+    ${setup ? '' : `<button type="button" class="link" data-act="login-skip">${T.noAccount}</button>`}</form>`;
+}
+async function callLogin(body) {
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r?.headers.get('content-type')?.includes('json')) return { error: 'server' };
+  return r.json().catch(() => ({ error: 'server' }));
+}
+const loginError = (e) => ({ wrong: T.eWrong, locked: T.eLocked, weak: T.eWeak }[e] || T.eServer);
+async function submitLogin(f) {
+  const v = Object.fromEntries(new FormData(f)), setup = loginStep === 'setup', btn = $('.btn', f);
+  btn.disabled = true;
+  const r = await callLogin(setup ? { user: 'admin', pass: firstPass, newPass: v.newPass, code } : { user: v.user, pass: v.pass });
+  btn.disabled = false;
+  if (r.error) { $('.err', f).textContent = loginError(r.error); return; }
+  if (r.mustChange) { firstPass = v.pass; loginStep = 'setup'; drawLogin(); $('#login input').focus(); return; }
+  if (setup && v.name.trim()) state.settings = { ...state.settings, name: v.name.trim(), u: Date.now() };
+  firstPass = '';
+  code = r.code;
+  localStorage.setItem(CODE, code);
+  localStorage.setItem(AUTH, 'in');
+  localStorage.setItem(KEY, JSON.stringify(state));
+  loginStep = '';
+  drawLogin();
+  await sync();
+  render();
+  refreshSub();
 }
 
 /* ---------- Fenêtre: goal w formulaire ---------- */
@@ -286,24 +413,131 @@ function need(g, d) {
 
 const sheetTop = (label) => `<div class="sheet-top"><span class="kind">${label}</span><button class="x" data-act="close" aria-label="${T.close}">✕</button></div>`;
 
-function goalSheet(g, d) {
-  const st = C.status(g, d), result = g.type === 'result', kids = result ? C.childrenOf(state, g.id) : [], parent = goal(g.parent);
-  const entries = [...(g.entries || [])].sort((a, b) => (a.d < b.d ? 1 : -1));
-  return `${sheetTop(result ? T.goal : parent ? esc(T.actionFor(parent.title)) : T.action)}
-  <h2 class="with-ic">${goalIcon(g)}<span>${esc(g.title)}</span></h2>
-  <p class="big ${st.key}"><span>${Math.round(st.pct * 100)}</span><sup>%</sup></p>
-  ${trace(st.pct, st.exp, st.key)}<div class="between"><span class="g-sub">${result ? resultLine(g, d) : actionLine(g, d)}</span>${chip(st)}</div>
-  ${st.key !== 'done' ? `<p class="need">${T.fromNow} ${esc(need(g, d))}.</p>` : ''}
-  ${g.why ? `<p class="why">${esc(g.why)}</p>` : ''}
-  ${result ? `<form id="entry"><label class="stack">${T.whereToday}<span class="row"><input inputmode="decimal" autocomplete="off" id="entry-v" placeholder="${num(C.valueAt(g, d))}"><button class="btn">${T.save}</button></span></label></form>
-    <h3>${T.actions}</h3>${kids.length ? `<ul class="tasks">${kids.map((a) => actionRow(a, d)).join('')}</ul>` : `<p class="muted">${T.noActions}</p>`}<button class="link" data-act="new" data-type="action" data-parent="${g.id}">+ ${T.addAction}</button>
-    <p class="legend"><span><i class="k-line"></i>${T.you}</span><span><i class="k-exp"></i>${T.plan}</span></p><div class="chart" id="c-goal"></div>`
-    : C.isOnce(g) ? `<button class="btn wide once" data-act="tick" data-id="${g.id}" data-d="${d}">${C.isDoneOn(g, d) ? T.markUndone : T.markDone}</button>` : '<div class="chart" id="c-goal"></div>'}
-  ${entries.length ? `<h3>${T.history}</h3><ul class="hist">${entries.slice(0, 20).map((e) => `<li><span>${dayLabel(e.d)}</span><b>${num(e.v)}${esc(unit(g))}</b><button class="link" data-act="del-entry" data-id="${g.id}" data-d="${e.d}">${T.del}</button></li>`).join('')}</ul>` : ''}
-  <div class="row end"><button class="btn ghost" data-act="edit" data-id="${g.id}">${T.edit}</button><button class="btn danger" data-act="delete" data-id="${g.id}">${T.delGoal}</button></div>`;
+/* ---------- Page dyal goal wa7ed ---------- */
+let entryDraft = '';
+const only = (list) => ({ goals: list, reviews: [] });
+const fmtOf = (g) => (v) => `${num(Math.round(v * 100) / 100)}${unit(g)}`;
+// Ch7al tzad kola chher (+ = 9rebti l l hadaf)
+function monthGains(g, d) {
+  const dir = Math.sign(g.target - g.start), out = [];
+  for (let m = g.from.slice(0, 7); m <= g.deadline.slice(0, 7) && out.length < 12; m = C.addDays(`${m}-01`, 32).slice(0, 7)) {
+    const first = `${m}-01`, end = C.addDays(`${C.addDays(first, 32).slice(0, 7)}-01`, -1);
+    out.push({ m, first, gain: end < g.from || first > d ? null : C.valueAt(g, C.minDate(end, d)) - C.valueAt(g, C.addDays(first, -1)), dir, now: m === d.slice(0, 7) });
+  }
+  return out;
+}
+const monthName = (m) => dayLabel(`${m}-01`).replace(/^\d+ /, '');
+const signed = (v) => `${v > 0 ? '+' : ''}${short(Math.round(v * 100) / 100)}`;
+
+function goalPage(d) {
+  const g = goal(openId());
+  if (!g) return `<header class="page"><h1>${T.goalsTitle(C.YEAR)}</h1><a class="btn" href="#goals">${T.back}</a></header>`;
+  const st = C.status(g, d), result = g.type === 'result', kids = result ? C.childrenOf(state, g.id) : [], parent = goal(g.parent), f = fmtOf(g);
+  const entries = [...(g.entries || [])].sort((a, b) => (a.d < b.d ? 1 : -1)), habits = kids.filter((a) => a.perWeek);
+  const tile = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+  const daysLeft = num(Math.max(0, C.diff(d, g.deadline))), plan = C.expectedAt(g, d), at = C.valueAt(g, d);
+  const scale = `<p class="scale">${T.less}<i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i>${T.more}</p>`;
+  const top = `<a class="link back" href="${parent ? `#goal/${parent.id}` : '#goals'}">← ${parent ? esc(parent.title) : T.back}</a>
+  <header class="goal-top">${goalIcon(g)}<div><h1>${esc(g.title)}</h1><p class="muted">${g.pin ? `<span class="main-tag">${iconSVG('pin')}${T.mainGoal}</span>` : ''}${parent ? esc(T.forGoal(parent.title)) : esc(g.why || '')}</p></div></header>
+  <section class="card where"><div><p class="big ${st.key}" aria-label="${pct(st.pct)}"><span>${Math.round(st.pct * 100)}</span><sup>%</sup></p>${chip(st)}</div>
+    <div>${trace(st.pct, C.isOnce(g) ? 0 : plan, st.key)}${C.isOnce(g) ? '' : `<p class="muted mark-note"><i></i>${T.markNote}</p>`}
+    ${st.key !== 'done' ? `<p class="need"><b>${T.fromNow}</b> ${esc(need(g, d))}.</p>` : ''}${forecastLine(g, d)}
+    ${G.weekStreak(g, d) ? `<p class="run big-run">${iconSVG('flame')}${T.streakWeeks(G.weekStreak(g, d))}</p>` : ''}</div></section>`;
+  const foot = `<div class="row end">${result ? `<button class="btn ghost" data-act="pin" data-id="${g.id}">${iconSVG('pin')}${g.pin ? T.unpin : T.pinIt}</button>` : ''}<button class="btn ghost" data-act="edit" data-id="${g.id}">${T.edit}</button><button class="btn danger" data-act="delete" data-id="${g.id}">${T.delGoal}</button></div>`;
+  if (!result) {
+    return `${top}<div class="tiles">${tile(C.isOnce(g) ? (C.isDoneOn(g, d) ? '1/1' : '0/1') : `${C.doneThisWeek(g, d)}/${g.perWeek}`, C.isOnce(g) ? T.once : T.weekTile)}${tile(num(C.countDays(g, '0000', d)), T.totalDone)}${tile(T.duration(G.minutes(g)), T.focusTotal)}${tile(daysLeft, T.daysLeft)}</div>
+    <section class="card"><ul class="tasks">${actionRow(g, d)}</ul></section>
+    ${C.isOnce(g) ? '' : `<div class="cols"><section class="card"><h2>${T.actionWeeks}</h2><p class="muted">${T.weeksSub}</p><div class="chart" id="c-gweeks"></div></section>
+    <section class="card"><h2>${T.daysTitle}</h2><div class="chart" id="c-gdays"></div></section></div>`}${foot}`;
+  }
+  const gains = monthGains(g, d), big = (v) => `${num(Math.abs(v) >= 1000 ? Math.round(v) : v)}${g.unit ? `<small>${esc(g.unit)}</small>` : ''}`;
+  return `${top}
+  <div class="tiles">${tile(big(at), T.nowAt)}${tile(big(st.pct >= 1 ? 0 : Math.abs(g.target - at)), T.leftTo)}${tile(big(g.start + (g.target - g.start) * plan), T.planNow)}${tile(daysLeft, T.daysLeft)}</div>
+  <section class="card"><div class="card-top"><div><h2>${T.chartGoal}</h2><p class="muted">${esc(T.chartGoalSub(f(g.target)))}</p></div><p class="legend"><span><i class="k-line"></i>${T.you}</span><span><i class="k-exp"></i>${T.plan}</span></p></div><div class="chart" id="c-goal"></div></section>
+  <div class="cols">
+    <section class="card"><h2>${T.updateTitle}</h2><form id="entry"><label class="stack">${T.whereToday}<span class="row"><input inputmode="decimal" autocomplete="off" id="entry-v" value="${esc(entryDraft)}" placeholder="${num(at)}"><button class="btn">${T.save}</button></span></label></form>
+      <div class="quick"><span class="s">${T.quickAdd}</span>${G.quickSteps(g).map((x) => `<button class="chip-btn" data-act="quick" data-id="${g.id}" data-v="${x}">${x > 0 ? '+' : ''}${num(x)}${esc(unit(g))}</button>`).join('')}</div>
+      <h3>${T.milestones}</h3><ul class="miles">${G.milestones(g, d).map((m) => `<li class="${m.date ? 'on' : ''}"><b>${pct(m.pct)}</b><span>${m.date ? T.reachedOn(dayLabel(m.date)) : ''}</span></li>`).join('')}</ul>${g.reward ? `<p class="gift">${iconSVG('gift')}${esc(T.reward(g.reward))}</p>` : ''}</section>
+    <section class="card"><h2>${T.actions}</h2>${kids.length ? `<ul class="tasks">${kids.map((a) => actionRow(a, d)).join('')}</ul>` : `<p class="muted">${T.noActions}</p>`}<button class="link" data-act="new" data-type="action" data-parent="${g.id}">+ ${T.addAction}</button></section>
+  </div>
+  ${habits.length ? `<div class="cols"><section class="card"><h2>${T.actionsWeeks}</h2><p class="muted">${T.weeksSub}</p><div class="chart" id="c-gweeks"></div></section>
+    <section class="card"><h2>${T.daysTitle}</h2><p class="muted">${T.daysSub}</p><div class="chart" id="c-gdays"></div>${scale}</section></div>` : ''}
+  ${entries.length ? `<div class="cols"><section class="card"><h2>${T.monthsTitle}</h2><p class="muted">${T.monthsSub}</p><div class="chart" id="c-gmonths"></div>${table([T.month, T.gainCol], gains.filter((x) => x.gain !== null).map((x) => [monthName(x.m), `${x.gain > 0 ? '+' : ''}${f(x.gain)}`]))}</section>
+    <section class="card"><h2>${T.history}</h2><ul class="hist">${entries.slice(0, 8).map((e) => entryRow(g, e)).join('')}</ul>${entries.length > 8 ? `<details><summary>${T.numbers}</summary><ul class="hist">${entries.slice(8, 60).map((e) => entryRow(g, e)).join('')}</ul></details>` : ''}</section></div>` : ''}
+  ${foot}`;
+}
+const entryRow = (g, e) => `<li><span>${dayLabel(e.d)}</span><b>${num(e.v)}${esc(unit(g))}</b><button class="link" data-act="del-entry" data-id="${g.id}" data-d="${e.d}">${T.del}</button></li>`;
+
+function goalCharts(d) {
+  const g = goal(openId());
+  if (!g) return;
+  const acts = (g.type === 'result' ? C.childrenOf(state, g.id) : [g]).filter((a) => a.perWeek), s = only(acts);
+  const from = acts.reduce((a, x) => C.minDate(a, x.from), d);
+  if (g.type === 'result') goalChart(g, d);
+  if ($('#c-gweeks')) barChart($('#c-gweeks'), { bars: weekBars(d, from, (w) => C.weekWork(s, w)), label: T.actionsWeeks });
+  if ($('#c-gdays')) dayGrid($('#c-gdays'), { months: gridMonths(), start: from, now: d, count: (x) => C.actionsOn(s, x) * (acts.length === 1 ? 3 : 1), tipText: (n) => T.actionsN(acts.length === 1 ? n / 3 : n), label: T.daysTitle, T });
+  if ($('#c-gmonths')) {
+    const list = monthGains(g, d), max = Math.max(...list.map((x) => Math.max(0, (x.gain || 0) * x.dir))) || 1;
+    barChart($('#c-gmonths'), { bars: list.map((x) => ({ label: monthName(x.m), done: Math.max(0, (x.gain || 0) * x.dir), plan: x.gain === null ? 0 : max, now: x.now, text: x.gain === null ? '' : signed(x.gain), tip: x.gain === null ? '' : `<b>${signed(x.gain)}${esc(unit(g))}</b><span>${monthName(x.m)}</span>` })), label: T.monthsTitle });
+  }
 }
 
-const actionInput = (title = '') => `<li><input name="a-title" maxlength="80" value="${esc(title)}" placeholder="${T.fActionEx}" aria-label="${T.action}"><select name="a-freq" aria-label="${T.fFreq}">${[1, 2, 3, 4, 5, 6, 7, 0].map((n) => `<option value="${n}" ${n === 3 ? 'selected' : ''}>${T.freq(n)}</option>`).join('')}</select><button type="button" class="x" data-act="row-del" aria-label="${T.remove}">✕</button></li>`;
+// Date b l3am ila machi 2027
+const farLabel = (x) => dayLabel(x) + (x.startsWith(String(C.YEAR)) ? '' : ` ${x.slice(0, 4)}`);
+function forecastLine(g, d) {
+  const f = G.forecast(g, d);
+  return f ? `<p class="why">${f.onTime ? T.forecastOk(farLabel(f.at)) : T.forecastLate(pct(f.end), farLabel(g.deadline))}</p>` : '';
+}
+
+/* ---------- Focus ---------- */
+const FOCUS = 'trackili.focus';
+let focus = null;
+try { focus = JSON.parse(localStorage.getItem(FOCUS)); } catch { /* */ }
+const focusLeft = () => (focus.end ? Math.max(0, focus.end - Date.now()) : focus.left);
+const clockText = (t) => { const x = Math.ceil(t / 1000); return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`; };
+function keepFocus(f) {
+  focus = f;
+  if (f) localStorage.setItem(FOCUS, JSON.stringify(f)); else localStorage.removeItem(FOCUS);
+  focusTick();
+}
+function focusSheet(id) {
+  const g = goal(id), run = focus?.id === id;
+  if (!g) return '';
+  return `${sheetTop(T.focus)}<h2>${esc(g.title)}</h2><p class="muted">${T.focusSub}</p>
+    ${run ? `<div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle id="f-ring" cx="60" cy="60" r="54" pathLength="100"/></svg><b id="f-time" role="timer"></b></div>
+      <div class="row center"><button class="btn" data-act="focus-toggle">${focus.end ? T.focusPause : T.focusResume}</button><button class="btn ghost" data-act="focus-stop">${T.focusStop}</button></div>`
+    : `<div class="freq lengths">${[10, 15, 25, 45, 60, 90].map((n) => `<label><input type="radio" name="mins" value="${n}" ${n === 25 ? 'checked' : ''}><span>${T.focusMin(n)}</span></label>`).join('')}</div><button class="btn wide once" data-act="focus-start" data-id="${id}">${T.focusStart}</button>`}`;
+}
+function endFocus(full) {
+  const f = focus, g = goal(f.id), d = today(), n = full ? f.mins : Math.floor((f.mins * 60000 - focusLeft()) / 60000);
+  const open = sheet?.focus && $('#dlg').open;
+  keepFocus(null);
+  if (open) $('#dlg').close();
+  if (!g || n < 1) return;
+  g.mins = { ...g.mins, [d]: (g.mins?.[d] || 0) + n };
+  if (full && !C.isDoneOn(g, d)) g.days = { ...g.days, [d]: 1 };
+  touch(g);
+  toast(full ? T.focusDone : T.focusSaved(n));
+  save();
+  if (full) {
+    navigator.vibrate?.([200, 100, 200]);
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(T.focusDone, { body: g.title, icon: '/icons/icon-192.png', badge: '/icons/badge.png' }));
+  }
+}
+function focusTick() {
+  const pill = $('#pill');
+  clearTimeout(focusTick.t);
+  if (focus && !goal(focus.id)) { focus = null; localStorage.removeItem(FOCUS); }
+  pill.hidden = !focus;
+  if (!focus) return;
+  const left = focusLeft();
+  if (focus.end && left <= 0) { endFocus(true); return; }
+  pill.innerHTML = `${iconSVG(focus.end ? 'timer' : 'pause')}<b>${clockText(left)}</b><span>${esc(goal(focus.id).title)}</span>`;
+  if ($('#f-time')) { $('#f-time').textContent = clockText(left); $('#f-ring').style.strokeDashoffset = 100 - (left / (focus.mins * 60000)) * 100; }
+  if (focus.end) focusTick.t = setTimeout(focusTick, 500);
+}
+
+const actionInput = (title = '', f = 3) => `<li><input name="a-title" maxlength="80" value="${esc(title)}" placeholder="${T.fActionEx}" aria-label="${T.action}"><select name="a-freq" aria-label="${T.fFreq}">${[1, 2, 3, 4, 5, 6, 7, 0].map((n) => `<option value="${n}" ${n === f ? 'selected' : ''}>${T.freq(n)}</option>`).join('')}</select><button type="button" class="x" data-act="row-del" aria-label="${T.remove}">✕</button></li>`;
 
 function formSheet({ g = {}, type, parent, idea }) {
   const t = g.type || type, res = C.live(state).filter((x) => x.type === 'result'), par = g.parent || parent || '', on = goal(parent);
@@ -320,8 +554,11 @@ function formSheet({ g = {}, type, parent, idea }) {
       ${cell('target', T.fTarget, T.fTargetHelp, g.target === undefined ? '' : num(g.target), `inputmode="decimal" autocomplete="off" placeholder="${num(3000)}"`)}
       ${cell('unit', T.fUnit, T.fUnitHelp, g.unit ?? '', 'maxlength="12" placeholder="DH"')}</div><p class="say" hidden></p></fieldset>
     ${when}
-    ${g.id ? '' : `<fieldset class="acts"><legend>${T.fActions}</legend><p class="muted">${T.fActionsHelp}</p><ul id="a-list">${actionInput(idea)}</ul><button type="button" class="link" data-act="row-add">+ ${T.fAnother}</button></fieldset>`}
-    <label class="stack">${T.fWhy}<input name="why" maxlength="120" value="${esc(g.why)}"><small>${T.fWhyHelp}</small></label>
+    ${g.id ? '' : `<fieldset class="acts"><legend>${T.fActions}</legend><p class="muted">${T.fActionsHelp}</p><ul id="a-list">${idea ? idea.map((a) => actionInput(...a)).join('') : actionInput()}</ul><button type="button" class="link" data-act="row-add">+ ${T.fAnother}</button></fieldset>`}
+    <details class="more" ${g.id && (g.why || g.reward || g.area) ? 'open' : ''}><summary>${T.moreOptions}</summary><div class="more-in">
+      <label class="stack">${T.fWhy}<input name="why" maxlength="120" value="${esc(g.why)}"><small>${T.fWhyHelp}</small></label>
+      <label class="stack">${T.fReward}<input name="reward" maxlength="80" value="${esc(g.reward)}"><small>${T.fRewardHelp}</small></label>
+      <label class="stack">${T.fArea}<select name="area"><option value="">${T.areaNone}</option>${Object.keys(G.AREAS).map((a) => `<option value="${a}" ${a === g.area ? 'selected' : ''}>${T.areas[a]}</option>`).join('')}</select><small>${T.fAreaHelp}</small></label></div></details>
     <p class="err" role="alert"></p><button class="btn wide">${g.id ? T.save : T.create}</button></form>`;
   }
   return `${sheetTop(label)}<form id="goal-form" data-id="${g.id || ''}" data-type="action" novalidate>
@@ -348,34 +585,26 @@ function openSheet(s) {
   dlg.scrollTop = 0;
 }
 function drawSheet() {
-  const dlg = $('#dlg'), d = today();
+  const dlg = $('#dlg');
   if (!sheet) return;
-  if (sheet.goal) {
-    const g = goal(sheet.goal);
-    if (!g) { dlg.close(); return; }
-    const y = dlg.scrollTop;
-    dlg.innerHTML = goalSheet(g, d);
-    dlg.scrollTop = y;
-    requestAnimationFrame(() => goalChart(g, d));
-  } else { dlg.innerHTML = formSheet(sheet); sayNumbers(); }
+  if (sheet.focus) { dlg.innerHTML = focusSheet(sheet.focus); focusTick(); return; }
+  dlg.innerHTML = formSheet(sheet);
+  sayNumbers();
+}
+function weekdayChart() {
+  const el = $('#c-weekday'), n = G.byWeekday(state), max = Math.max(...n);
+  if (el) barChart(el, { bars: n.map((v, i) => ({ label: T.week[i], done: v, plan: max, text: v, now: v === max, tip: `<b>${T.weekdayBest(T.week[i], v)}</b>` })), label: T.weekdayTitle, height: 200, every: 1 });
 }
 function goalChart(g, d) {
-  const el = $('#c-goal');
-  if (!el) return;
-  if (g.type === 'result') {
-    const pts = [[g.from, g.start], ...[...(g.entries || [])].filter((e) => e.d >= g.from).sort((a, b) => (a.d < b.d ? -1 : 1)).map((e) => [e.d, e.v])];
-    const vals = [...pts.map((p) => p[1]), g.start, g.target];
-    const end = C.maxDate(g.deadline, pts.at(-1)[0]);
-    lineChart(el, { from: g.from, to: end, y0: Math.min(...vals), y1: Math.max(...vals), pts, exp: [[g.from, g.start], [g.deadline, g.target]], now: d, fill: g.target > g.start, fmt: (v, axis) => (axis ? short(v) : num(v) + unit(g)), T, label: g.title, height: 230 });
-  } else {
-    const bars = weekBars(d, g.from, (w, end) => ({ done: C.countDays(g, w, end), plan: g.perWeek }));
-    barChart(el, { bars, label: `${g.title}: ${T.weeksTitle}`, height: 190 });
-  }
+  const pts = [[g.from, g.start], ...[...(g.entries || [])].filter((e) => e.d >= g.from).sort((a, b) => (a.d < b.d ? -1 : 1)).map((e) => [e.d, e.v])];
+  const vals = [...pts.map((p) => p[1]), g.start, g.target], end = C.maxDate(g.deadline, pts.at(-1)[0]);
+  lineChart($('#c-goal'), { from: g.from, to: end, y0: Math.min(...vals), y1: Math.max(...vals), pts, exp: [[g.from, g.start], [g.deadline, g.target]], now: d, fill: g.target > g.start, fmt: (v, axis) => (axis ? short(v) : num(v) + unit(g)), T, label: g.title, height: 280 });
 }
 
 /* ---------- Rendu ---------- */
-const ROUTES = { goals: 'goals', sunday: 'sunday', dimanche: 'sunday', settings: 'settings', reglages: 'settings' };
-const route = () => ROUTES[location.hash.slice(1)] || 'dashboard';
+const ROUTES = { goals: 'goals', progress: 'progress', sunday: 'sunday', dimanche: 'sunday', settings: 'settings', reglages: 'settings' };
+const openId = () => (location.hash.startsWith('#goal/') ? location.hash.slice(6) : '');
+const route = () => (openId() ? 'goal' : ROUTES[location.hash.slice(1)] || 'dashboard');
 // Li barra dyal les pages: menu, langue, <html lang>
 function chrome() {
   document.documentElement.lang = T.htmlLang;
@@ -389,41 +618,71 @@ let shownRoute = '';
 function render() {
   T = strings(state.settings.lang);
   chrome();
+  if (loginStep && $('#login').dataset.lang !== T.htmlLang) { $('#login').dataset.lang = T.htmlLang; drawLogin(); }
   const r = route(), d = today(), view = $('#view');
   if (r !== 'sunday') summary = null;
   $('#hero').hidden = r !== 'dashboard';
-  $$('[data-nav]').forEach((a) => (a.dataset.nav === r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  $$('[data-nav]').forEach((a) => (a.dataset.nav === (r === 'goal' ? 'goals' : r) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const rw = C.reviewWeek(state, d);
   $('.badge').hidden = rw.reviewed || rw.early || !C.live(state).length;
   if (r === 'dashboard') $('#hero-text').innerHTML = heroText(d);
-  view.innerHTML = { dashboard, goals: goalsView, sunday: reviewView, settings: settingsView }[r](d);
+  // Page dyal goal katakhod loun dyalo, 7ta l charts
+  const shown = r === 'goal' && goal(openId());
+  view.classList.toggle('tinted', !!shown);
+  if (shown) view.style.setProperty('--c', G.colorOf(shown.type === 'action' ? goal(shown.parent) : shown)); else view.style.removeProperty('--c');
+  view.innerHTML = { dashboard, goals: goalsView, goal: goalPage, progress: progressView, sunday: reviewView, settings: settingsView }[r](d);
   if (r === 'dashboard') dashboardCharts(d);
+  if (r === 'progress') weekdayChart();
+  if (r === 'goal') goalCharts(d);
   if (r === 'settings') { const t = C.addDays(d, 1), m = C.morningMessage(state, t); $('.preview').textContent = `${m.title}\n${m.body}`; }
-  if (r !== shownRoute) {
-    shownRoute = r;
+  const place = r + openId();
+  if (place !== shownRoute) {
+    shownRoute = place;
+    entryDraft = '';
+    if ($('#entry-v')) $('#entry-v').value = '';
     scrollTo(0, 0);
     view.classList.remove('enter');
     void view.offsetWidth;
     view.classList.add('enter');
   }
   scene?.setLevel(C.live(state).length ? C.overall(state, d).pct : 1);
-  drawSheetIfGoal();
 }
-const drawSheetIfGoal = () => { if (sheet?.goal && $('#dlg').open) drawSheet(); };
 
 /* ---------- Actions ---------- */
 let armed = null;
 const acts = {
-  open: (b) => openSheet({ goal: b.dataset.id }),
+  open: (b) => { location.hash = `goal/${b.dataset.id}`; },
   close: () => $('#dlg').close(),
   new: (b) => openSheet({ type: b.dataset.type, parent: b.dataset.parent }),
-  idea: (b) => { const [title, u, start, target, action, icon] = T.ideas[b.dataset.i]; openSheet({ g: { type: 'result', title, unit: u, start, target, icon }, idea: action }); },
+  idea: (b) => { const [title, u, start, target, icon, area, list] = T.ideas[b.dataset.i]; openSheet({ g: { type: 'result', title, unit: u, start, target, icon, area }, idea: list }); },
   lang: (b) => {
     state.settings = { ...state.settings, lang: b.dataset.lang, u: Date.now() };
-    const at = b.closest('#langs') ? '#langs' : '#view';
+    const at = b.closest('#langs') ? '#langs' : b.closest('#login') ? '#login' : '#view';
     save();
     $(`${at} [data-lang="${b.dataset.lang}"]`)?.focus({ preventScroll: true });
   },
+  'login-open': () => { loginStep = 'login'; drawLogin(); $('#login [name=user]').focus(); },
+  'login-skip': () => { localStorage.setItem(AUTH, 'skip'); loginStep = ''; drawLogin(); render(); },
+  logout: async () => {
+    // Ma nms7ou walo mn had l'appareil 7ta nt2ekkdou anno msejjel online
+    if (!(await sync())) { toast(T.eLogout); return; }
+    if (localStorage.getItem(PUSH) === '1') await acts['push-off']();
+    [KEY, CODE, AUTH, PUSH, FOCUS].forEach((k) => localStorage.removeItem(k));
+    location.hash = '';
+    location.reload();
+  },
+  area: (b) => { area = b.dataset.area; render(); $(`[data-act=area][data-area="${area}"]`)?.focus({ preventScroll: true }); },
+  pin: (b) => {
+    const g = goal(b.dataset.id), on = !g.pin;
+    for (const x of C.live(state)) if (x.pin) { x.pin = false; touch(x); }
+    g.pin = on; touch(g); save(); toast(T.tSaved);
+  },
+  quick: (b) => { const g = goal(b.dataset.id), d = today(); setEntry(g, d, Math.round((C.valueAt(g, d) + Number(b.dataset.v)) * 100) / 100); scene?.pulse(); toast(T.tSaved); save(); },
+  'focus-new': (b) => openSheet({ focus: focus ? focus.id : b.dataset.id }),
+  'focus-open': () => openSheet({ focus: focus.id }),
+  'focus-start': (b) => { const mins = Number($('#dlg [name=mins]:checked').value); keepFocus({ id: b.dataset.id, mins, end: Date.now() + mins * 60000 }); drawSheet(); },
+  'focus-toggle': () => { const left = focusLeft(); keepFocus({ ...focus, end: focus.end ? 0 : Date.now() + left, left }); drawSheet(); },
+  'focus-stop': () => endFocus(false),
   'row-add': () => { $('#a-list').insertAdjacentHTML('beforeend', actionInput()); $('#a-list li:last-child input').focus(); },
   'row-del': (b) => { const li = b.closest('li'); if ($$('#a-list li').length > 1) li.remove(); else $('input', li).value = ''; },
   edit: (b) => openSheet({ g: goal(b.dataset.id) }),
@@ -445,9 +704,9 @@ const acts = {
   delete: (b) => {
     if (armed !== b) { armed = b; b.textContent = T.sure; setTimeout(() => { if (b.isConnected) b.textContent = T.delGoal; armed = null; }, 3500); return; }
     const g = goal(b.dataset.id);
-    Object.assign(g, { del: true, entries: [], days: {}, why: '' });
+    Object.assign(g, { del: true, entries: [], days: {}, mins: {}, why: '', reward: '', pin: false });
     touch(g);
-    $('#dlg').close();
+    location.hash = g.type === 'action' && goal(g.parent) ? `goal/${g.parent}` : 'goals';
     save();
     toast(T.tDeleted);
   },
@@ -512,7 +771,7 @@ function submitGoal(f) {
   if (!v.deadline || v.deadline <= g.from) { err.textContent = T.eDate; return; }
   const next = { title, deadline: v.deadline };
   if (g.type === 'result') {
-    next.why = v.why.trim(); next.icon = v.icon; next.start = parseNum(v.start || '0'); next.target = parseNum(v.target); next.unit = v.unit.trim();
+    next.why = v.why.trim(); next.icon = v.icon; next.reward = v.reward.trim(); next.area = v.area; next.start = parseNum(v.start || '0'); next.target = parseNum(v.target); next.unit = v.unit.trim();
     if (next.start === null || next.target === null) { err.textContent = T.eNum; return; }
     if (next.start === next.target) { err.textContent = T.eSame; return; }
   } else { next.perWeek = Number(v.perWeek); next.parent = v.parent || null; }
@@ -524,10 +783,9 @@ function submitGoal(f) {
     if (t) state.goals.push({ id: crypto.randomUUID(), type: 'action', from: g.from, days: {}, title: t, perWeek: Number($('select', li).value), parent: g.id, deadline: g.deadline, u: Date.now() + i });
   });
   scene?.pulse();
-  sheet = { goal: g.type === 'action' && !old && g.parent ? g.parent : g.id };
+  $('#dlg').close();
+  location.hash = `goal/${g.type === 'action' && !old && g.parent ? g.parent : g.id}`;
   save();
-  drawSheet();
-  $('#dlg').scrollTop = 0;
   toast(old ? T.tChanged : g.type === 'result' ? T.tGoal : T.tAction);
 }
 
@@ -560,11 +818,15 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = e.target;
   if (f.id === 'goal-form') submitGoal(f);
+  if (f.id === 'login-form') submitLogin(f);
+  if (f.id === 'name-form') { state.settings = { ...state.settings, name: $('#name').value.trim(), u: Date.now() }; save(); toast(T.tSaved); }
+  if (f.id === 'pass-form') callLogin({ user: 'admin', ...Object.fromEntries(new FormData(f)) }).then((r) => { if (r.error) $('.err', f).textContent = loginError(r.error); else { f.reset(); $('.err', f).textContent = ''; toast(T.tPass); } });
   if (f.id === 'review') submitReview(f);
   if (f.id === 'entry') {
-    const v = parseNum($('#entry-v').value), g = goal(sheet.goal);
+    const v = parseNum($('#entry-v').value), g = goal(openId());
     if (v === null) { toast(T.eNumber); return; }
     setEntry(g, today(), v);
+    entryDraft = '';
     scene?.pulse();
     save();
     toast(T.tSaved);
@@ -580,6 +842,7 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('input', (e) => {
   if (e.target.dataset.draft) draft[e.target.dataset.draft] = e.target.value;
   if (e.target.closest('#goal-form')) sayNumbers();
+  if (e.target.id === 'entry-v') entryDraft = e.target.value;
   if (e.target.id === 'note') draftNote = e.target.value;
 });
 document.addEventListener('change', async (e) => {
@@ -598,12 +861,15 @@ $('#dlg').addEventListener('close', () => { sheet = null; });
 addEventListener('hashchange', render);
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (route() === 'settings') render(); });
 let rz, lastW = innerWidth;
-addEventListener('resize', () => { if (innerWidth === lastW) return; lastW = innerWidth; clearTimeout(rz); rz = setTimeout(() => { if (route() === 'dashboard') dashboardCharts(today()); if (sheet?.goal) goalChart(goal(sheet.goal), today()); }, 150); });
+addEventListener('resize', () => { if (innerWidth === lastW) return; lastW = innerWidth; clearTimeout(rz); rz = setTimeout(() => { if (route() === 'dashboard') dashboardCharts(today()); if (route() === 'progress') weekdayChart(); if (route() === 'goal') goalCharts(today()); }, 150); });
 let day = today();
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (day !== today()) { day = today(); render(); refreshSub(); } sync(); });
 
 $('.brand .mark').innerHTML = markSVG();
 render();
+won = G.game(state, today());
+focusTick();
+if (!localStorage.getItem(AUTH)) { loginStep = 'login'; drawLogin(); }
 sync();
 refreshSub();
 import('./scene.js').then((m) => { scene = m.initScene($('#scene')); render(); })

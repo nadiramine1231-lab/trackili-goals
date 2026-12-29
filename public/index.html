@@ -21,6 +21,7 @@
   <a class="brand" href="#dashboard" aria-label="Trackili My Goals"><span class="mark"></span><span class="word">Trackili<small>MY GOALS</small></span></a>
   <a href="#dashboard" data-nav="dashboard"><svg viewBox="0 0 24 24"><path d="M4 19V11M10 19V5M16 19v-6M21 19H3"/></svg><span>Dashboard</span></a>
   <a href="#goals" data-nav="goals"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span>Goals</span></a>
+  <a href="#progress" data-nav="progress"><svg viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 20h8"/></svg><span>Progress</span></a>
   <a href="#sunday" data-nav="sunday"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><span>Sunday</span><i class="badge" hidden></i></a>
   <a href="#settings" data-nav="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span></a>
 </nav>
@@ -32,7 +33,10 @@
   </section>
   <div id="view"></div>
 </main>
+<section id="login" hidden></section>
 <dialog id="dlg" aria-label="Goal"></dialog>
-<div id="toast" role="status" aria-live="polite"></div>
+<button id="pill" data-act="focus-open" hidden></button>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
+<div id="won" popover="manual" role="status" aria-live="polite"></div>
 </body>
 </html>

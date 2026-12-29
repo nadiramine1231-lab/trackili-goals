@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import webpush from 'web-push';
 
-export const store = () => getStore({ name: 'trackili', consistency: 'strong' });
+let open = () => getStore({ name: 'trackili', consistency: 'strong' });
+export const store = () => open();
+export const useStore = (fn) => { open = fn; }; // ghir l les tests
 export const sha = (s) => createHash('sha256').update(s).digest('hex');
 export const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 

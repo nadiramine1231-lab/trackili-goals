@@ -85,6 +85,14 @@ export function statusText(st, T) {
   return st.days ? T.st.late(-st.days) : T.st.missed;
 }
 
+// Ayam mtab3in li dert fihom 3la l a9ell action. Lyoum ma kay9te3ch streak 7ta ysali.
+export function dayStreak(s, d) {
+  const days = new Set(live(s).flatMap((g) => (g.type === 'action' ? Object.keys(g.days || {}) : [])));
+  let x = days.has(d) ? d : addDays(d, -1), n = 0;
+  while (days.has(x)) { n++; x = addDays(x, -1); }
+  return n;
+}
+
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 export const overallAt = (s, d) => mean(topGoals(s).map((g) => (d < g.from ? 0 : progressAt(g, d))));
 export const planAt = (s, d) => mean(topGoals(s).map((g) => expectedAt(g, d)));
@@ -166,7 +174,8 @@ const turn = (arr, d) => arr[Math.abs(diff(YEAR_START, d)) % arr.length];
 
 export function morningMessage(s, d) {
   const T = strings(s.settings?.lang), N = T.n, goals = live(s);
-  if (!goals.length) return { title: N.hello, body: N.empty(YEAR) };
+  const hello = N.hello(s.settings?.name || '');
+  if (!goals.length) return { title: hello, body: N.empty(YEAR) };
   const o = overall(s, d);
   const title = o.key === 'done' ? N.done : turn(N[o.key], d)(pc(o.pct), pc(o.plan));
   const lines = [];
@@ -174,19 +183,21 @@ export function morningMessage(s, d) {
   if (todo.length) lines.push(N.today(`${todo.slice(0, 3).map((g) => quote(g.title, 28)).join(', ')}${todo.length > 3 ? ` +${todo.length - 3}` : ''}`));
   const late = goals.map((g) => ({ g, st: status(g, d) })).filter((x) => x.st.key.includes('late')).sort((a, b) => a.st.days - b.st.days)[0];
   if (late) lines.push(`"${quote(late.g.title, 32)}": ${statusText(late.st, T).toLowerCase()}.`);
+  const run = dayStreak(s, d);
+  if (run >= 3 && todo.length) lines.push(N.streak(run));
   if (weekday(d) === 0) lines.push(N.sunday);
   else {
     const whys = goals.filter((g) => g.why && status(g, d).key !== 'done');
     if (whys.length) lines.push(N.why(quote(turn(whys, d).why, 60)));
   }
   if (!lines.length) lines.push(N.fine);
-  return { title, body: lines.join('\n') };
+  return { title: `${hello} ${title}`, body: lines.join('\n') };
 }
 
 export function sundayMessage(s, d) {
   if (weekday(d) !== 0 || !live(s).length || s.reviews.some((r) => r.week === weekStart(d))) return null;
-  const N = strings(s.settings?.lang).n;
-  return { title: N.sunT, body: N.sunB, url: '/#sunday' };
+  const N = strings(s.settings?.lang).n, name = s.settings?.name;
+  return { title: name ? `${name}: ${N.sunT.charAt(0).toLowerCase()}${N.sunT.slice(1)}` : N.sunT, body: N.sunB, url: '/#sunday' };
 }
 
 // Ch7al mn action tdarat f had nhar (l calendrier).
