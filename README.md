@@ -29,8 +29,11 @@ Kola push, `.github/workflows/ci.yml` kay-testi l'app bo7do. Netlify hiya li kat
 
 ## Téléphone
 
-- **Android:** Chrome > ⋮ > **Install app**. **iPhone:** Safari > Share > **Add to Home Screen**.
-- 7ell l'app > **Settings** > **Turn on notifications** > **Test it now**.
+- **Android:** telecharge [trackili.apk](https://github.com/nadiramine1231-lab/trackili-goals/releases/latest/download/trackili.apk) w 7ello.
+- **iPhone:** Safari > Share > **Add to Home Screen**.
+- F l'app: **Settings** > **Turn on notifications** > **Test it now**.
+
+L'APK kay7ell l'site f plein écran: kola update f l'site kayban bla APK jdid. APK jdid khassou ghir ila tbeddel chi 7aja f `android/`: zid `versionCode` w `versionName` f `android/app/build.gradle`. Bla secrets `ANDROID_KEYSTORE` (base64) w `ANDROID_KEYSTORE_PASSWORD`, kola version katkhrej b clé jdida: khass t7eyyed l'app l9dima, w tzid SHA-256 li f Release l `public/.well-known/assetlinks.json`.
 
 ## Fichiers
 

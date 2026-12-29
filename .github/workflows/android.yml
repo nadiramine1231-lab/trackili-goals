@@ -50,6 +50,10 @@ jobs:
           version=$("$tools/aapt2" dump badging trackili.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
           echo "TAG=android-v$version" >> "$GITHUB_ENV"
 
+      # Ila had l'version deja publiée, njerrbo l'APK li kaytelechargiw nass, machi hada
+      - name: Use the published APK when there is one
+        run: gh release download "$TAG" -p trackili.apk --clobber || echo "Version jdida"
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

@@ -11,3 +11,4 @@ adb exec-out screencap -p > screen.png
 adb logcat -d > logcat.txt
 if grep -A15 "FATAL EXCEPTION" logcat.txt | grep -q "app.netlify.trackili"; then grep -A25 "FATAL EXCEPTION" logcat.txt; exit 1; fi
 adb shell dumpsys activity activities | grep -iE "topResumedActivity|mResumedActivity"
+echo "SCREEN_BEGIN"; base64 -w 4000 screen.png; echo "SCREEN_END"

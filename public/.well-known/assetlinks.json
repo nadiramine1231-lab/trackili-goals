@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.netlify.trackili",
+      "sha256_cert_fingerprints": [
+        "29:BE:B7:9C:5A:3A:06:F7:FB:80:86:EC:A1:CE:A3:44:C9:FF:2D:2F:CA:5D:27:32:9E:3B:75:85:FF:FF:05:83"
+      ]
+    }
+  }
+]
