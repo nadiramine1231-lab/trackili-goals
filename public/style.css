@@ -30,7 +30,7 @@ h3 { font-size: 16px; font-weight: 700; margin-top: 28px; }
 
 /* Navigation */
 .nav {
-  position: fixed; z-index: 5; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr);
+  position: fixed; z-index: 5; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   background: #071130f2; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom);
 }
 .nav .brand { display: none; }
@@ -104,12 +104,34 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 var(--pad); }
 .icons :checked + span { background: var(--orange); color: #241000; }
 .icons :focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 
+.nav [hidden] { display: none; }
+
+/* Dashboard dyal admin */
+.people { display: grid; gap: 16px; margin-top: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); align-items: start; }
+.people .person { display: grid; gap: 14px; margin: 0; }
+.p-top { display: flex; align-items: center; gap: 14px; }
+.p-top > div { flex: 1; min-width: 0; }
+.p-top h2 { font-size: 20px; overflow-wrap: anywhere; }
+.p-top p { font-size: 14px; }
+.p-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 14px; color: var(--muted); }
+.p-facts .chip { margin-left: auto; }
+.p-goals { display: grid; gap: 16px; padding-top: 14px; }
+.p-goals li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px 12px; }
+.p-goals span { overflow-wrap: anywhere; }
+.p-goals .trace { grid-column: 1 / -1; }
+
 /* Login */
 #login { position: fixed; inset: 0; z-index: 15; overflow: auto; display: grid; justify-items: center; align-content: start; gap: 5vh; padding: calc(20px + env(safe-area-inset-top)) var(--pad) 40px; background: radial-gradient(900px 600px at 50% 0, #0a1b4d, transparent 70%), var(--bg); }
 #login > .langs { justify-self: end; }
 body.locked { overflow: hidden; }
 .login-box { width: min(400px, 100%); display: grid; gap: 18px; }
 .login-box .mark { width: 96px; height: 96px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: #0b1838; }
+.tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border-radius: 11px; font-weight: 650; color: var(--muted); transition: background .15s, color .15s; }
+.tabs button:hover { color: var(--ink); }
+.tabs [aria-pressed=true] { background: var(--raise); color: var(--ink); }
+.tabs .ic { width: 20px; height: 20px; }
+.tabs [aria-pressed=true] .ic { color: var(--orange); }
 .login-box h1 { font-size: 34px; }
 .login-box .link { justify-self: center; }
 .pass { display: grid; gap: 16px; max-width: 420px; padding: 12px 0; }
@@ -401,6 +423,7 @@ legend { padding: 0; font-weight: 550; margin-bottom: 8px; }
   .nav a { display: flex; gap: 13px; align-items: center; font-size: 16px; padding: 12px 14px; border-radius: 12px; }
   .nav a:not(.brand):hover { color: var(--ink); }
   .nav a[aria-current] { background: var(--raise); }
+  .nav [data-nav=users] { margin-top: 26px; }
   .nav .brand { display: flex; gap: 10px; padding: 0 8px; margin-bottom: 26px; color: var(--ink); }
   .mark { width: 48px; height: 48px; flex: none; }
   .nav .mark svg { width: 48px; height: 48px; stroke: none; }

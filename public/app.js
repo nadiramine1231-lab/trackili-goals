@@ -343,7 +343,7 @@ function settingsView() {
   return `<header class="page"><h1>${T.settingsTitle}</h1></header>
   <section class="card"><h2>${T.language}</h2><p class="muted">${T.langSub}</p><div class="langs big-langs" role="group" aria-label="${T.language}">${langButtons(true)}</div></section>
   <section class="card"><h2>${T.nameTitle}</h2><p class="muted">${T.nameSub}</p><form id="name-form" class="row"><input id="name" maxlength="30" autocomplete="given-name" value="${esc(state.settings.name || '')}" placeholder="${T.nameEx}" aria-label="${T.nameTitle}"><button class="btn">${T.save}</button></form></section>
-  <section class="card"><h2>${T.accountTitle}</h2>${logged() ? `<p class="muted">${T.accountOn}</p><p class="muted" id="sync-info">${esc(syncInfo())}</p>
+  <section class="card"><h2>${T.accountTitle}</h2>${logged() ? `<p class="muted">${T.accountOn(esc(account()))}</p><p class="muted" id="sync-info">${esc(syncInfo())}</p>
     <details><summary>${T.changePass}</summary><form id="pass-form" class="pass"><label class="stack">${T.oldPassword}<input type="password" name="pass" autocomplete="current-password" required></label><label class="stack">${T.newPassword}<input type="password" name="newPass" autocomplete="new-password" required><small>${T.passHelp}</small></label><p class="err" role="alert"></p><button class="btn">${T.changePass}</button></form></details>
     <div class="row"><button class="btn ghost" data-act="logout">${T.logOut}</button></div>` : `<p class="muted">${T.accountOff}</p><div class="row"><button class="btn" data-act="login-open">${T.logIn}</button></div>`}</section>
   <section class="card"><h2>${T.notifTitle}</h2><p class="muted">${T.notifSub}</p>
@@ -361,44 +361,77 @@ function settingsView() {
 /* ---------- Compte ---------- */
 const AUTH = 'trackili.auth'; // 'in' = dakhel
 const logged = () => localStorage.getItem(AUTH) === 'in';
-let loginOpen = false;
+const USER = 'trackili.user', account = () => localStorage.getItem(USER) || 'admin';
+const isAdmin = () => logged() && account() === 'admin';
+let loginOpen = false, loginTab = 'login';
 function drawLogin() {
-  const el = $('#login');
+  const el = $('#login'), reg = loginTab === 'register';
   el.hidden = !loginOpen;
   document.body.classList.toggle('locked', loginOpen);
   $('main').inert = $('.nav').inert = loginOpen;
   if (!loginOpen) { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="langs" role="group" aria-label="${T.language}">${langButtons()}</div><form id="login-form" class="login-box"><div class="mark">${markSVG({ id: 'tkg-login' })}</div>
-    <h1>${T.loginTitle}</h1><p class="muted">${T.loginSub}</p>
-    <label class="stack">${T.userName}<input name="user" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label class="stack">${T.password}<input type="password" name="pass" autocomplete="current-password" required></label>
-    <p class="err" role="alert"></p><button class="btn wide">${T.logIn}</button></form>`;
+    <div class="tabs" role="group" aria-label="${T.accountTitle}">${[['login', 'user', T.logIn], ['register', 'user-plus', T.register]].map(([k, icon, label]) => `<button type="button" data-act="login-tab" data-tab="${k}" aria-pressed="${loginTab === k}">${iconSVG(icon)}${label}</button>`).join('')}</div>
+    <h1>${reg ? T.registerTitle : T.loginTitle}</h1><p class="muted">${reg ? T.registerSub : T.loginSub}</p>
+    ${reg ? `<label class="stack">${T.nameTitle}<input name="name" maxlength="30" autocomplete="given-name" value="${esc(state.settings.name || '')}" placeholder="${T.nameEx}" required><small>${T.nameSub}</small></label>` : ''}
+    <label class="stack">${T.userName}<input name="user" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required>${reg ? `<small>${T.userHelp}</small>` : ''}</label>
+    <label class="stack">${T.password}<input type="password" name="pass" autocomplete="${reg ? 'new' : 'current'}-password" required>${reg ? `<small>${T.passHelp}</small>` : ''}</label>
+    <p class="err" role="alert"></p><button class="btn wide">${reg ? T.registerGo : T.logIn}</button></form>`;
 }
 async function callLogin(body) {
   const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   if (!r?.headers.get('content-type')?.includes('json')) return { error: 'server' };
   return r.json().catch(() => ({ error: 'server' }));
 }
-const loginError = (e) => ({ wrong: T.eWrong, locked: T.eLocked, weak: T.eWeak }[e] || T.eServer);
+const loginError = (e) => ({ wrong: T.eWrong, locked: T.eLocked, weak: T.eWeak, user: T.eUser, taken: T.eTaken }[e] || T.eServer);
 async function submitLogin(f) {
-  const v = Object.fromEntries(new FormData(f)), btn = $('.btn', f);
+  const v = Object.fromEntries(new FormData(f)), btn = $('.btn', f), reg = loginTab === 'register';
   btn.disabled = true;
-  const r = await callLogin({ user: v.user, pass: v.pass, code });
+  const r = await callLogin({ ...(reg && { action: 'register', name: v.name }), user: v.user, pass: v.pass, code });
   btn.disabled = false;
   if (r.error || !r.code) { $('.err', f).textContent = loginError(r.error); return; }
   code = r.code;
   localStorage.setItem(CODE, code);
   localStorage.setItem(AUTH, 'in');
+  localStorage.setItem(USER, r.user || 'admin');
   localStorage.setItem(KEY, JSON.stringify(state));
   loginOpen = false;
   drawLogin();
   await sync();
-  if (r.name && !state.settings.name) {
+  if (r.name && (reg ? r.name !== state.settings.name : !state.settings.name)) {
     state.settings = { ...state.settings, name: r.name, u: Date.now() };
     localStorage.setItem(KEY, JSON.stringify(state));
     await sync();
   }
   render();
   refreshSub();
+}
+
+/* ---------- Dashboard dyal admin (bo7do, ma fih walo mn goals dyal admin) ---------- */
+let people = null, peopleErr = false;
+async function loadPeople() {
+  try { people = (await api(`admin?d=${today()}`)).people; peopleErr = false; } catch { peopleErr = true; }
+  if (route() === 'users') render();
+}
+const whenSeen = (at) => {
+  if (!at) return T.neverUsed;
+  const n = C.diff(new Date(at).toISOString().slice(0, 10), today());
+  return T.lastSeen(new Intl.RelativeTimeFormat(T.locale, { numeric: 'auto' }).format(-Math.max(0, n), 'day'), n);
+};
+function personCard(p) {
+  return `<li class="card person"><div class="p-top"><i class="g-ic">${iconSVG('user')}</i><div><h2>${esc(p.name || p.user)}</h2><p class="muted">${esc(p.user)} · ${whenSeen(p.seen)}</p></div><b class="g-pct">${pct(p.st.pct)}</b></div>
+    ${p.goals.length ? `${trace(p.st.pct, p.st.exp, p.st.key)}<p class="p-facts"><span>${T.weekDone(p.done)}</span>${p.streak > 1 ? `<span class="run">${iconSVG('flame')}${p.streak}</span>` : ''}${chip({ ...p.st, days: p.st.gap })}</p>
+    <details><summary>${T.openGoals(p.goals.length)}</summary><ul class="p-goals">${p.goals.map((g) => `<li style="--c:${G.colorOf(g)}"><i class="g-ic">${iconSVG(g.icon)}</i><span>${esc(g.title)}</span><b>${pct(g.st.pct)}</b>${trace(g.st.pct, g.st.exp, g.st.key)}</li>`).join('')}</ul></details>` : `<p class="muted">${T.noGoalsYet}</p>`}</li>`;
+}
+function usersView() {
+  const head = `<header class="page"><h1>${T.usersTitle}</h1><button class="btn ghost" data-act="users-load">${T.refresh}</button></header><p class="muted">${T.usersSub}</p>`;
+  if (peopleErr) return `${head}<section class="card"><p role="alert">${T.eServer}</p></section>`;
+  if (!people) return `${head}<section class="card"><p class="muted">${T.loading}</p></section>`;
+  if (!people.length) return `${head}<section class="card"><h2>${T.noUsers}</h2><p class="muted">${T.noUsersSub}</p></section>`;
+  const withGoals = people.filter((p) => p.goals.length), avg = withGoals.reduce((n, p) => n + p.st.pct, 0) / (withGoals.length || 1);
+  const tile = (icon, c, v, l) => `<div class="tile" style="--c:${c}"><i class="g-ic">${iconSVG(icon)}</i><b>${v}</b><span>${l}</span></div>`;
+  return `${head}<section class="tiles">${tile('users', G.COLORS.work, people.length, T.accounts)}${tile('flame', G.COLORS.fun, people.filter((p) => p.active).length, T.activeWeek)}${tile('trending-up', G.COLORS.learning, `${withGoals.filter((p) => p.st.key !== 'late').length}/${withGoals.length}`, T.peopleTrack)}${tile('target', G.COLORS.health, pct(avg), T.avgProgress)}</section>
+    <ul class="people">${people.map(personCard).join('')}</ul>`;
 }
 
 /* ---------- Fenêtre: goal w formulaire ---------- */
@@ -601,9 +634,9 @@ function goalChart(g, d) {
 }
 
 /* ---------- Rendu ---------- */
-const ROUTES = { goals: 'goals', progress: 'progress', sunday: 'sunday', dimanche: 'sunday', settings: 'settings', reglages: 'settings' };
+const ROUTES = { goals: 'goals', progress: 'progress', sunday: 'sunday', dimanche: 'sunday', settings: 'settings', reglages: 'settings' , users: 'users' };
 const openId = () => (location.hash.startsWith('#goal/') ? location.hash.slice(6) : '');
-const route = () => (openId() ? 'goal' : ROUTES[location.hash.slice(1)] || 'dashboard');
+const route = () => { const r = openId() ? 'goal' : ROUTES[location.hash.slice(1)] || 'dashboard'; return r === 'users' && !isAdmin() ? 'dashboard' : r; };
 // Li barra dyal les pages: menu, langue, <html lang>
 function chrome() {
   document.documentElement.lang = T.htmlLang;
@@ -621,6 +654,7 @@ function render() {
   const r = route(), d = today(), view = $('#view');
   if (r !== 'sunday') summary = null;
   $('#hero').hidden = r !== 'dashboard';
+  $('[data-nav=users]').hidden = !isAdmin();
   $$('[data-nav]').forEach((a) => (a.dataset.nav === (r === 'goal' ? 'goals' : r) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const rw = C.reviewWeek(state, d);
   $('.badge').hidden = rw.reviewed || rw.early || !C.live(state).length;
@@ -629,7 +663,7 @@ function render() {
   const shown = r === 'goal' && goal(openId());
   view.classList.toggle('tinted', !!shown);
   if (shown) view.style.setProperty('--c', G.colorOf(shown.type === 'action' ? goal(shown.parent) : shown)); else view.style.removeProperty('--c');
-  view.innerHTML = { dashboard, goals: goalsView, goal: goalPage, progress: progressView, sunday: reviewView, settings: settingsView }[r](d);
+  view.innerHTML = { dashboard, goals: goalsView, goal: goalPage, progress: progressView, sunday: reviewView, settings: settingsView, users: usersView }[r](d);
   if (r === 'dashboard') dashboardCharts(d);
   if (r === 'progress') weekdayChart();
   if (r === 'goal') goalCharts(d);
@@ -637,6 +671,7 @@ function render() {
   const place = r + openId();
   if (place !== shownRoute) {
     shownRoute = place;
+    if (r === 'users') loadPeople();
     entryDraft = '';
     if ($('#entry-v')) $('#entry-v').value = '';
     scrollTo(0, 0);
@@ -660,12 +695,20 @@ const acts = {
     save();
     $(`${at} [data-lang="${b.dataset.lang}"]`)?.focus({ preventScroll: true });
   },
+  'login-tab': (b) => {
+    const v = Object.fromEntries(new FormData($('#login-form')));
+    loginTab = b.dataset.tab;
+    drawLogin();
+    $('#login [name=user]').value = v.user || '';
+    $('#login [name=name], #login [name=user]').focus();
+  },
+  'users-load': async () => { await loadPeople(); if (!peopleErr) toast(T.tUpdated); },
   'login-open': () => { loginOpen = true; drawLogin(); $('#login [name=user]').focus(); },
   logout: async () => {
     // Ma nms7ou walo mn had l'appareil 7ta nt2ekkdou anno msejjel online
     if (!(await sync())) { toast(T.eLogout); return; }
     if (localStorage.getItem(PUSH) === '1') await acts['push-off']();
-    [KEY, CODE, AUTH, PUSH, FOCUS].forEach((k) => localStorage.removeItem(k));
+    [KEY, CODE, AUTH, USER, PUSH, FOCUS].forEach((k) => localStorage.removeItem(k));
     location.hash = '';
     location.reload();
   },
@@ -818,7 +861,7 @@ document.addEventListener('submit', (e) => {
   if (f.id === 'goal-form') submitGoal(f);
   if (f.id === 'login-form') submitLogin(f);
   if (f.id === 'name-form') { state.settings = { ...state.settings, name: $('#name').value.trim(), u: Date.now() }; save(); toast(T.tSaved); }
-  if (f.id === 'pass-form') callLogin({ user: 'admin', ...Object.fromEntries(new FormData(f)) }).then((r) => { if (r.error) $('.err', f).textContent = loginError(r.error); else { f.reset(); $('.err', f).textContent = ''; toast(T.tPass); } });
+  if (f.id === 'pass-form') callLogin({ user: account(), ...Object.fromEntries(new FormData(f)) }).then((r) => { if (r.error) $('.err', f).textContent = loginError(r.error); else { f.reset(); $('.err', f).textContent = ''; toast(T.tPass); } });
   if (f.id === 'review') submitReview(f);
   if (f.id === 'entry') {
     const v = parseNum($('#entry-v').value), g = goal(openId());

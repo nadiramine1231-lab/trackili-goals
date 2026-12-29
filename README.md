@@ -4,6 +4,8 @@ App dyal goals 2027: kola goal (résultat) w t7t mennou les actions dyalo, updat
 
 ## Compte
 
+Ay wa7ed y9der ydir compte dyalo mn **Register** (smiya, username, mot de passe), w kola wa7ed kaychouf ghir goals dyalo. `admin` howa compte dyal moul l'app:
+
 Login nichan: username `admin`, w l'mot de passe li f Netlify: **Project configuration > Environment variables > `ADMIN_PASSWORD`** (`ADMIN_NAME` hiya smiya li kaybanou biha notifications). L'mot de passe **ma kaytktebch f l'code**, 7it l'repo public. Ila beddelti chi variable, dir **Trigger deploy**.
 
 T9der tbeddel l'mot de passe mn **Settings > My account**. Nsitih mn b3d? F Netlify: **Blobs** > `trackili` > mse7 `user/admin`, w `ADMIN_PASSWORD` kayrje3 ykhdem. Dkhel l'awel mn appareil li fih goals dyalek.
