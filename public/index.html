@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trackili My Goals</title>
+<meta name="description" content="Your 2027 goals: the results you want, the actions to get there, and where you are.">
+<meta name="theme-color" content="#050B1E">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..900&display=swap">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<nav class="nav" aria-label="Navigation">
+  <a class="brand" href="#dashboard" aria-label="Trackili My Goals"><span class="mark"></span><span class="word">Trackili<small>MY GOALS</small></span></a>
+  <a href="#dashboard" data-nav="dashboard"><svg viewBox="0 0 24 24"><path d="M4 19V11M10 19V5M16 19v-6M21 19H3"/></svg><span>Dashboard</span></a>
+  <a href="#goals" data-nav="goals"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span>Goals</span></a>
+  <a href="#sunday" data-nav="sunday"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><span>Sunday</span><i class="badge" hidden></i></a>
+  <a href="#settings" data-nav="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span></a>
+</nav>
+<main>
+  <div class="topbar"><a class="top-brand" href="#dashboard">Trackili</a><div class="langs" id="langs" role="group" aria-label="Language"></div></div>
+  <section class="hero" id="hero" hidden>
+    <div class="hero-3d"><canvas id="scene" aria-hidden="true"></canvas></div>
+    <div class="hero-text" id="hero-text"></div>
+  </section>
+  <div id="view"></div>
+</main>
+<dialog id="dlg" aria-label="Goal"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
