@@ -1,2 +1,6 @@
 node_modules
 .netlify
+android/.gradle
+android/**/build
+*.jks
+*.apk
