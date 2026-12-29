@@ -23,7 +23,7 @@ Kola push, `.github/workflows/ci.yml` kay-testi l'app bo7do. Netlify hiya li kat
 
 ## Netlify
 
-1. https://app.netlify.com/start > GitHub > `trackili-my-goals`.
+1. https://app.netlify.com/start > GitHub > `trackili-goals`.
 2. Ma tbeddel walo, clic **Deploy**. Les clés dyal notifications kaytsawbou bo7dhom.
 3. 7ell l'lien, dkhel b `admin` / `admin`, w khtar mot de passe jdid.
 
