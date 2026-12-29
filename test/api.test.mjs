@@ -10,13 +10,22 @@ beforeEach(() => { mem = memoryStore(); useStore(() => mem); });
 const post = async (body, ip = '1.1.1.1') => { const r = await login(new Request('http://x/api/login', { method: 'POST', body: JSON.stringify(body) }), { ip }); return { status: r.status, ...(await r.json()) }; };
 const admin = { user: 'admin', pass: 'admin' };
 
-test('admin/admin kaykhdem ghir l awel dkhla, w kaytleb mot de passe jdid', async () => {
-  assert.deepEqual(await post(admin), { status: 200, mustChange: true });
+process.env.ADMIN_PASSWORD = 'admin';
+process.env.ADMIN_NAME = 'NADIR';
+
+test('login nichan, w l awel appareil kayb9a b goals dyalo', async () => {
+  const code = '11111111-2222-3333-4444-555555555555';
+  assert.deepEqual(await post({ ...admin, code }), { status: 200, code, name: 'NADIR' });
+  assert.equal((await post({ user: 'Admin ', pass: 'admin', code: code.replace('1', '9') })).code, code);
+  assert.equal((await post({ user: 'nadir', pass: 'admin' })).status, 401);
   assert.equal((await post({ ...admin, newPass: 'short' })).error, 'weak');
-  const { code } = await post({ ...admin, newPass: 'goals-2027!' });
-  assert.match(code, /^[0-9a-f-]{36}$/);
-  assert.equal((await post(admin)).status, 401);
-  assert.equal((await post({ user: 'Admin ', pass: 'goals-2027!' })).code, code);
+});
+
+test('bla ADMIN_PASSWORD 7ta wa7ed ma kaydkhel', async () => {
+  delete process.env.ADMIN_PASSWORD;
+  assert.equal((await post(admin)).status, 503);
+  assert.equal((await post({ user: 'admin', pass: '' })).status, 503);
+  process.env.ADMIN_PASSWORD = 'admin';
 });
 
 test('mot de passe kaytbeddel w l code kayb9a, w ma kaytsejjelch b l wadi7', async () => {
@@ -24,6 +33,7 @@ test('mot de passe kaytbeddel w l code kayb9a, w ma kaytsejjelch b l wadi7', asy
   assert.equal((await post({ ...admin, newPass: 'goals-2027!', code })).code, code);
   assert.equal((await post({ user: 'admin', pass: 'wrong', newPass: 'another-pass' })).status, 401);
   assert.equal((await post({ user: 'admin', pass: 'goals-2027!', newPass: 'another-pass' })).code, code);
+  assert.equal((await post(admin)).status, 401);
   assert.ok(!JSON.stringify(await mem.get('user/admin')).includes('another-pass'));
 });
 

@@ -4,9 +4,9 @@ App dyal goals 2027: kola goal (résultat) w t7t mennou les actions dyalo, updat
 
 ## Compte
 
-Awel dkhla: username `admin`, mot de passe `admin`. L'app kattleb mennek nichan smitek w mot de passe jdid (8 d l7rouf wla kter), w mn temma `admin` ma b9ach ykhdem. **Dirha deghya mn b3d Deploy**: 7ta tbeddlo, li 3ndo l'lien y9der yseb9ek.
+Login nichan: username `admin`, w l'mot de passe li f Netlify: **Project configuration > Environment variables > `ADMIN_PASSWORD`** (`ADMIN_NAME` hiya smiya li kaybanou biha notifications). L'mot de passe **ma kaytktebch f l'code**, 7it l'repo public. Ila beddelti chi variable, dir **Trigger deploy**.
 
-Nsiti l'mot de passe? F Netlify: **Blobs** > `trackili` > mse7 `user/admin`, w 3awd dkhel b `admin` / `admin` mn appareil li fih goals dyalek.
+T9der tbeddel l'mot de passe mn **Settings > My account**. Nsitih mn b3d? F Netlify: **Blobs** > `trackili` > mse7 `user/admin`, w `ADMIN_PASSWORD` kayrje3 ykhdem. Dkhel l'awel mn appareil li fih goals dyalek.
 
 ## Jerreb f PC
 
@@ -15,7 +15,7 @@ npm install
 npm run dev
 ```
 
-W 7ell http://localhost:5177. L'compte dyal tajriba kaytmse7 mlli t7bess l'serveur.
+W 7ell http://localhost:5177. L'compte dyal tajriba (`admin` / `admin`) kaytmse7 mlli t7bess l'serveur.
 
 ## GitHub Actions
 
@@ -25,7 +25,7 @@ Kola push, `.github/workflows/ci.yml` kay-testi l'app bo7do. Netlify hiya li kat
 
 1. https://app.netlify.com/start > GitHub > `trackili-goals`.
 2. Ma tbeddel walo, clic **Deploy**. Les clés dyal notifications kaytsawbou bo7dhom.
-3. 7ell l'lien, dkhel b `admin` / `admin`, w khtar mot de passe jdid.
+3. Zid `ADMIN_PASSWORD` f Environment variables, dir **Trigger deploy**, w dkhel.
 
 ## Téléphone
 

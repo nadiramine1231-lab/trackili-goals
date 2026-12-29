@@ -359,22 +359,19 @@ function settingsView() {
 }
 
 /* ---------- Compte ---------- */
-const AUTH = 'trackili.auth'; // 'in' = dakhel, 'skip' = bla compte
+const AUTH = 'trackili.auth'; // 'in' = dakhel
 const logged = () => localStorage.getItem(AUTH) === 'in';
-let loginStep = '', firstPass = '';
+let loginOpen = false;
 function drawLogin() {
-  const el = $('#login'), setup = loginStep === 'setup';
-  el.hidden = !loginStep;
-  document.body.classList.toggle('locked', !!loginStep);
-  $('main').inert = $('.nav').inert = !!loginStep;
-  if (!loginStep) { el.innerHTML = ''; return; }
+  const el = $('#login');
+  el.hidden = !loginOpen;
+  document.body.classList.toggle('locked', loginOpen);
+  $('main').inert = $('.nav').inert = loginOpen;
+  if (!loginOpen) { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="langs" role="group" aria-label="${T.language}">${langButtons()}</div><form id="login-form" class="login-box"><div class="mark">${markSVG({ id: 'tkg-login' })}</div>
-    <h1>${setup ? T.setupTitle : T.loginTitle}</h1><p class="muted">${setup ? T.setupSub : T.loginSub}</p>
-    ${setup ? `<label class="stack">${T.nameTitle}<input name="name" maxlength="30" autocomplete="given-name" value="${esc(state.settings.name || '')}" placeholder="${T.nameEx}"><small>${T.nameSub}</small></label><input type="hidden" name="user" autocomplete="username" value="admin">
-      <label class="stack">${T.newPassword}<input type="password" name="newPass" autocomplete="new-password" required><small>${T.passHelp}</small></label>`
-    : `<label class="stack">${T.userName}<input name="user" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label class="stack">${T.password}<input type="password" name="pass" autocomplete="current-password" required></label>`}
-    <p class="err" role="alert"></p><button class="btn wide">${setup ? T.saveEnter : T.logIn}</button>
-    ${setup ? '' : `<button type="button" class="link" data-act="login-skip">${T.noAccount}</button>`}</form>`;
+    <h1>${T.loginTitle}</h1><p class="muted">${T.loginSub}</p>
+    <label class="stack">${T.userName}<input name="user" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label class="stack">${T.password}<input type="password" name="pass" autocomplete="current-password" required></label>
+    <p class="err" role="alert"></p><button class="btn wide">${T.logIn}</button></form>`;
 }
 async function callLogin(body) {
   const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -383,21 +380,23 @@ async function callLogin(body) {
 }
 const loginError = (e) => ({ wrong: T.eWrong, locked: T.eLocked, weak: T.eWeak }[e] || T.eServer);
 async function submitLogin(f) {
-  const v = Object.fromEntries(new FormData(f)), setup = loginStep === 'setup', btn = $('.btn', f);
+  const v = Object.fromEntries(new FormData(f)), btn = $('.btn', f);
   btn.disabled = true;
-  const r = await callLogin(setup ? { user: 'admin', pass: firstPass, newPass: v.newPass, code } : { user: v.user, pass: v.pass });
+  const r = await callLogin({ user: v.user, pass: v.pass, code });
   btn.disabled = false;
-  if (r.error) { $('.err', f).textContent = loginError(r.error); return; }
-  if (r.mustChange) { firstPass = v.pass; loginStep = 'setup'; drawLogin(); $('#login input').focus(); return; }
-  if (setup && v.name.trim()) state.settings = { ...state.settings, name: v.name.trim(), u: Date.now() };
-  firstPass = '';
+  if (r.error || !r.code) { $('.err', f).textContent = loginError(r.error); return; }
   code = r.code;
   localStorage.setItem(CODE, code);
   localStorage.setItem(AUTH, 'in');
   localStorage.setItem(KEY, JSON.stringify(state));
-  loginStep = '';
+  loginOpen = false;
   drawLogin();
   await sync();
+  if (r.name && !state.settings.name) {
+    state.settings = { ...state.settings, name: r.name, u: Date.now() };
+    localStorage.setItem(KEY, JSON.stringify(state));
+    await sync();
+  }
   render();
   refreshSub();
 }
@@ -618,7 +617,7 @@ let shownRoute = '';
 function render() {
   T = strings(state.settings.lang);
   chrome();
-  if (loginStep && $('#login').dataset.lang !== T.htmlLang) { $('#login').dataset.lang = T.htmlLang; drawLogin(); }
+  if (loginOpen && $('#login').dataset.lang !== T.htmlLang) { $('#login').dataset.lang = T.htmlLang; drawLogin(); }
   const r = route(), d = today(), view = $('#view');
   if (r !== 'sunday') summary = null;
   $('#hero').hidden = r !== 'dashboard';
@@ -661,8 +660,7 @@ const acts = {
     save();
     $(`${at} [data-lang="${b.dataset.lang}"]`)?.focus({ preventScroll: true });
   },
-  'login-open': () => { loginStep = 'login'; drawLogin(); $('#login [name=user]').focus(); },
-  'login-skip': () => { localStorage.setItem(AUTH, 'skip'); loginStep = ''; drawLogin(); render(); },
+  'login-open': () => { loginOpen = true; drawLogin(); $('#login [name=user]').focus(); },
   logout: async () => {
     // Ma nms7ou walo mn had l'appareil 7ta nt2ekkdou anno msejjel online
     if (!(await sync())) { toast(T.eLogout); return; }
@@ -869,7 +867,7 @@ $('.brand .mark').innerHTML = markSVG();
 render();
 won = G.game(state, today());
 focusTick();
-if (!localStorage.getItem(AUTH)) { loginStep = 'login'; drawLogin(); }
+if (!logged()) { loginOpen = true; drawLogin(); }
 sync();
 refreshSub();
 import('./scene.js').then((m) => { scene = m.initScene($('#scene')); render(); })

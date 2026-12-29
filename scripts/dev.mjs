@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { useStore } from '../netlify/lib/server.mjs';
 import { memoryStore } from '../test/memory-store.mjs';
 
+process.env.ADMIN_PASSWORD ||= 'admin';
+process.env.ADMIN_NAME ||= 'NADIR';
 const mem = memoryStore();
 useStore(() => mem);
 const api = {};
