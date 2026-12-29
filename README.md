@@ -1,4 +1,4 @@
-# Trackili My Goals
+# Trackili MyGoals
 
 App dyal goals 2027: kola goal (résultat) w t7t mennou les actions dyalo, update kola nhar l7ed, notification kola sba7. L'app b 3 loghat: English (default), Français, Darija.
 

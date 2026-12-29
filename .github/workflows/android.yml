@@ -81,6 +81,6 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG deja kayna"; exit 0; fi
           fp=$(sed -n 's/.*SHA-256 digest: //p' certs.txt | head -1)
-          gh release create "$TAG" trackili.apk --title "Trackili ${TAG#android-v}" --notes "Download **trackili.apk** on your Android phone and open it.
+          gh release create "$TAG" trackili.apk --title "Trackili MyGoals ${TAG#android-v}" --notes "Download **trackili.apk** on your Android phone and open it.
 
           Certificate SHA-256: \`$fp\`"

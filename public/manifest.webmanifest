@@ -1,8 +1,8 @@
 {
   "id": "/",
   "lang": "en",
-  "name": "Trackili My Goals",
-  "short_name": "Trackili",
+  "name": "Trackili MyGoals",
+  "short_name": "Trackili MyGoals",
   "description": "Your 2027 goals: the results you want, the actions to get there, and where you are.",
   "start_url": "/",
   "scope": "/",
