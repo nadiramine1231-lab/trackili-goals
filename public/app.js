@@ -53,7 +53,7 @@ function save() {
 }
 const goal = (id) => state.goals.find((g) => g.id === id && !g.del);
 const touch = (g) => { g.u = Date.now(); };
-const shownName = (id) => { const g = goal(id); return g && !C.isPrivate(state, g) ? g.title : ''; }; // f notifications
+const shownName = (id) => { const g = goal(id); return g && !C.isPrivate(state, g) ? `${C.emojiOf(state, g)} ${g.title}`.trim() : ''; }; // f notifications
 const soon = (g) => C.upcoming(state, g, today());
 const startOf = (g) => C.maxDate(g.from, goal(g.parent)?.from || g.from);
 
@@ -78,7 +78,7 @@ function planNative() {
       const d = C.addDays(today(), i);
       for (const x of C.remindersOn(state, d)) { const m = C.reminderMessage(state, x); list.push({ id: noteId(x.g.id), at: at(d, Math.floor(x.at / 60), x.at % 60), title: m.title, body: m.body, place: '#day' }); }
     }
-    if (focus?.end) list.push({ id: 3, at: focus.end, title: T.focusDone, body: shownName(focus.id), place: `#goal/${focus.id}` });
+    if (focus?.end) list.push({ id: 3, at: focus.end, title: `⏱️ ${T.focusDone}`, body: shownName(focus.id), place: `#goal/${focus.id}` });
   }
   native.plan(JSON.stringify(list.filter((x) => x.at > now)));
 }
@@ -725,7 +725,7 @@ function endFocus(full) {
   save();
   if (full) {
     navigator.vibrate?.([200, 100, 200]);
-    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(T.focusDone, { body: shownName(g.id), icon: '/icons/icon-192.png', badge: '/icons/badge.png' }));
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(`⏱️ ${T.focusDone}`, { body: shownName(g.id), icon: '/icons/icon-192.png', badge: '/icons/badge.png' }));
   }
 }
 function focusTick() {

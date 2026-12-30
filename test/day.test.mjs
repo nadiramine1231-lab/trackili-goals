@@ -105,8 +105,8 @@ test('serveur: merra we7da l kola appareil, b tag dyal l action', async () => {
   assert.equal(sent.length, 0);
   await Promise.all([run(new Date('2027-03-01T17:00:10Z')), run(new Date('2027-03-01T17:00:11Z'))]);
   await run(new Date('2027-03-01T17:05:00Z'));
-  assert.deepEqual(sent.map((m) => [m.to, m.title, m.tag, m.url, m.ttl]).sort(), [['phone', 'gym', 'action-gym', '/#day', 1800], ['phone', 'read', 'action-read', '/#day', 1800]]);
-  assert.match(sent.find((m) => m.title === 'gym').body, /18:00 à 18:45/);
+  assert.deepEqual(sent.map((m) => [m.to, m.title, m.tag, m.url, m.ttl]).sort(), [['phone', '💪 gym', 'action-gym', '/#day', 1800], ['phone', '📖 read', 'action-read', '/#day', 1800]]);
+  assert.match(sent.find((m) => m.title === '💪 gym').body, /18:00 à 18:45/);
   await run(new Date('2027-03-02T17:00:00Z'));
   assert.equal(sent.length, 4, 'nhar jdid');
 });
@@ -165,4 +165,13 @@ test('reminder f kola logha', () => {
     const m = C.reminderMessage(st([], { lang }), { g: act('Gym', { dur: 45 }), at: 1425 });
     assert.match(m.body, /23:45.*00:30/); assert.equal(m.tag, 'action-Gym');
   }
+});
+
+test('emoji: mn l klam b 3 d loghat, sinon mn l icon, w la 7aja zayda', () => {
+  const s = st([{ id: 'r', type: 'result', title: 'x', icon: 'plane' }]), e = (title, x) => C.emojiOf(s, act('a', { title, ...x }));
+  const list = { 'Workout 45 min': '💪', 'No sugar': '🥗', 'Drink 2 L of water': '💧', "Boire de l'eau": '💧', 'Lire 20 pages': '📖', 'Save 235 DH': '💰', 'Put 100 DH aside': '💰', 'Ndir riyada': '💪', 'Prière du matin': '🕌', 'Sla f jame3': '🕌', 'Phone off at 23:00': '📵', 'Call my parents': '📞', 'A day without smoking': '🚭', 'Learn 10 words': '🗣️', 'Run': '🏃', 'Écrire mes dépenses': '🧾', 'Beaucoup de calme': '🎯' };
+  for (const [t, x] of Object.entries(list)) assert.equal(e(t), x, t);
+  assert.equal(e('Zzz', { parent: 'r' }), '✈️');
+  assert.equal(e('🏋️ Gym'), '');
+  assert.equal(e('Gym', { priv: true }), '🔔');
 });

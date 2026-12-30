@@ -257,7 +257,7 @@ export function dueReminders(s, { date, min }, back = 30) {
 }
 export function reminderMessage(s, { g, at }) {
   const N = strings(s.settings?.lang).n;
-  return { title: isPrivate(s, g) ? N.privT : quote(g.title, 60), body: N.at(hhmm(at), g.dur ? hhmm(at + g.dur) : ''), url: '/#day', tag: `action-${g.id}` };
+  return { title: isPrivate(s, g) ? `🔔 ${N.privT}` : named(s, g, 60), body: `🕒 ${N.at(hhmm(at), g.dur ? hhmm(at + g.dur) : '')}`, url: '/#day', tag: `action-${g.id}` };
 }
 
 // L'khedma dyal simana: ch7al dert mn li khassek (0..1), null ila ma kan walo.
@@ -303,38 +303,58 @@ export function merge(a, b) {
 
 /* ---------- Notifications ---------- */
 const pc = (x) => `${Math.round(x * 100)}%`;
+// Emoji l kola 7aja: mn l klam dyal l'action (EN, FR, Darija), sinon mn l'icon dyal l goal
+const WORDS = [
+  ['🚭', 'smok|cigar|fumer|garro|tabac|kmi'], ['📵', 'phone|telephone|tilifoun|instagram|tiktok|scroll'], ['🕌', 'pray|prayer|priere|sala[ht]\\b|sla\\b|fajr|fjer|mosque|jame3'], ['📿', 'quran|coran|dikr|adkar|dhikr'],
+  ['🚶', 'walk|march|tmcha|tmecha|mchi\\b'], ['🏃', 'run\\b|running|courir|course a|footing|jogging|jri\\b'], ['🧘', 'stretch|etire|yoga|medit'], ['🏊', 'swim|nager|natation|piscine|3oum'], ['⚽', 'foot|koura|soccer'], ['🚴', 'bike|velo|cycling|bisklit'], ['💪', 'gym|workout|sport|muscul|training|entrain|exerci|riyada'],
+  ['💧', 'water|eau\\b|lma\\b|drink|boire|chreb'], ['☕', 'coffee|cafe|9ahwa|9ehwa'], ['🥗', 'sugar|sucre|sokar|sokkar|diet|regime|salad|legume|khodra'], ['🍽️', 'eat|meal|lunch|dinner|breakfast|manger|repas|dejeuner|diner\\b|ftour|ghda\\b|3cha\\b|makla|cook|cuisin'],
+  ['😴', 'sleep|dormir|coucher|n3as|n3ess'], ['⏰', 'wake|reveil|fi9|fya9'], ['📖', 'read|book|lire|livre|lecture|9ra\\b|9raya|ktab|page'], ['🗣️', 'english|anglais|french|francais|langu|word|mots\\b|speak|parler|hder|logha|ngli[sz]'], ['🎓', 'study|learn|cours\\b|course|etudi|appren|revis|exam|t3ellem|formation'],
+  ['🧾', 'expense|depense|budget|facture|masrouf'], ['💰', 'save|money|epargn|argent|economis|flous|dh\\b|invest|debt|dette|kridi|sarf'], ['📣', 'ads?\\b|pubs?\\b|publi|post|market|content|contenu|video'], ['📞', 'call|appel|client|customer|contact|3iyet|3eyyet|ttasel|follow up'], ['💼', 'work|travail|project|projet|business|offer|offre|sales|vente|khdem|khedma'],
+  ['👨‍👩‍👧', 'famil|parent|mother|father|mere\\b|pere\\b|kids|enfant|3a2ila|walidi|mama\\b|baba\\b'], ['✍️', 'write|journal|ecrire|kteb'], ['🧹', 'clean|menage|ranger|tidy|jme3'], ['💊', 'medic|vitamin|dwa\\b|doctor|docteur|tbib'],
+].map(([e, w]) => [e, new RegExp(`(?<![a-z0-9])(?:kan|n)?(?:${w})`)]);
+const ICON_EMOJI = {
+  target: '🎯', 'piggy-bank': '💰', banknote: '💵', 'trending-up': '📈', briefcase: '💼', users: '🤝', dumbbell: '💪', scale: '⚖️', 'heart-pulse': '❤️', footprints: '👟', bike: '🚴', apple: '🍎', droplet: '💧', 'cigarette-off': '🚭', 'moon-star': '🕌', moon: '🌙',
+  'book-open': '📖', 'graduation-cap': '🎓', languages: '🗣️', code: '💻', lightbulb: '💡', heart: '❤️', baby: '👶', house: '🏠', car: '🚗', plane: '✈️', camera: '📷', music: '🎵', palette: '🎨', smartphone: '📱', trophy: '🏆', star: '⭐',
+};
+export function emojiOf(s, g) {
+  if (isPrivate(s, g)) return '🔔'; // privé: 7ta l emoji ma kayfde7
+  if (/\p{Extended_Pictographic}/u.test(g.title)) return ''; // 3ndha emoji dyalha
+  const t = g.title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), hit = g.type === 'action' && WORDS.find(([, w]) => w.test(t));
+  return hit ? hit[0] : ICON_EMOJI[(g.type === 'result' ? g : s.goals.find((p) => p.id === g.parent))?.icon] || '🎯';
+}
+const named = (s, g, n) => `${emojiOf(s, g)} ${quote(g.title, n)}`.trim();
 const quote = (t, n = 40) => (t.length > n ? t.slice(0, n - 1).trim() + '…' : t);
 const turn = (arr, d) => arr[Math.abs(diff(YEAR_START, d)) % arr.length];
 
 export function morningMessage(s, d) {
   const T = strings(s.settings?.lang), N = T.n, goals = live(s);
-  const hello = N.hello(s.settings?.name || '');
-  if (!goals.length) return { title: hello, body: N.empty(YEAR), tag: 'morning' };
+  const hello = `☀️ ${N.hello(s.settings?.name || '')}`;
+  if (!goals.length) return { title: hello, body: `🎯 ${N.empty(YEAR)}`, tag: 'morning' };
   const soon = goals.every((g) => upcoming(s, g, d)) && goals.map((g) => g.from).sort()[0];
-  if (soon) return { title: hello, body: N.soon(dayLabel(soon, T)), tag: 'morning' };
+  if (soon) return { title: hello, body: `📅 ${N.soon(dayLabel(soon, T))}`, tag: 'morning' };
   const o = overall(s, d), open = goals.filter((g) => !isPrivate(s, g) && !upcoming(s, g, d)); // smiyat li n9dro nbeyno
   const title = o.key === 'done' ? N.done : turn(N[o.key], d)(pc(o.pct), pc(o.plan));
   const lines = [];
   const todo = myActions(s, d).filter((g) => !isDoneOn(g, d)), names = todo.filter((g) => !isPrivate(s, g)).slice(0, 3);
-  if (names.length) lines.push(N.today(`${names.map((g) => quote(g.title, 28)).join(', ')}${todo.length > names.length ? ` +${todo.length - names.length}` : ''}`));
-  else if (todo.length) lines.push(N.todayN(todo.length));
+  if (names.length) lines.push(N.today(`${names.map((g) => named(s, g, 28)).join(', ')}${todo.length > names.length ? ` +${todo.length - names.length}` : ''}`));
+  else if (todo.length) lines.push(`✅ ${N.todayN(todo.length)}`);
   const late = open.map((g) => ({ g, st: status(g, d) })).filter((x) => x.st.key.includes('late')).sort((a, b) => a.st.days - b.st.days)[0];
-  if (late) lines.push(`"${quote(late.g.title, 32)}": ${statusText(late.st, T).toLowerCase()}.`);
+  if (late) lines.push(`⏳ "${quote(late.g.title, 32)}": ${statusText(late.st, T).toLowerCase()}.`);
   const run = dayStreak(s, d);
-  if (run >= 3 && todo.length) lines.push(N.streak(run));
-  if (weekday(d) === 0) lines.push(N.sunday);
+  if (run >= 3 && todo.length) lines.push(`🔥 ${N.streak(run)}`);
+  if (weekday(d) === 0) lines.push(`📊 ${N.sunday}`);
   else {
     const whys = open.filter((g) => g.why && status(g, d).key !== 'done');
-    if (whys.length) lines.push(N.why(quote(turn(whys, d).why, 60)));
+    if (whys.length) lines.push(`💙 ${N.why(quote(turn(whys, d).why, 60))}`);
   }
-  if (!lines.length) lines.push(N.fine);
+  if (!lines.length) lines.push(`👌 ${N.fine}`);
   return { title: `${hello} ${title}`, body: lines.join('\n'), tag: 'morning' };
 }
 
 export function sundayMessage(s, d) {
   if (weekday(d) !== 0 || !live(s).some((g) => !upcoming(s, g, d)) || s.reviews.some((r) => r.week === weekStart(d))) return null;
   const N = strings(s.settings?.lang).n, name = s.settings?.name;
-  return { title: name ? `${name}: ${N.sunT.charAt(0).toLowerCase()}${N.sunT.slice(1)}` : N.sunT, body: N.sunB, url: '/#sunday', tag: 'sunday' };
+  return { title: `📊 ${name ? `${name}: ${N.sunT.charAt(0).toLowerCase()}${N.sunT.slice(1)}` : N.sunT}`, body: `✍️ ${N.sunB}`, url: '/#sunday', tag: 'sunday' };
 }
 
 // Ch7al mn action tdarat f had nhar (l calendrier).
