@@ -47,7 +47,10 @@ public class Reminder extends BroadcastReceiver {
         PendingIntent p = PendingIntent.getBroadcast(c, 0, new Intent(c, Reminder.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         AlarmManager a = c.getSystemService(AlarmManager.class);
         a.cancel(p);
-        if (next != Long.MAX_VALUE) a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, p);
+        if (next != Long.MAX_VALUE) {
+            if (Build.VERSION.SDK_INT < 31 || a.canScheduleExactAlarms()) a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, p);
+            else a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, p);
+        }
         Log.i(MainActivity.TAG, "PLAN " + keep.length());
     }
 

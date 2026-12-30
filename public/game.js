@@ -23,8 +23,8 @@ export function bestDayStreak(s) {
 export function weekStreak(g, d) {
   if (!g.perWeek) return 0;
   const ok = (w) => {
-    const end = C.addDays(w, 6), days = C.diff(C.maxDate(g.from, w), C.minDate(g.deadline, end)) + 1;
-    return days > 0 && C.countDays(g, w, end) >= Math.max(1, Math.round((g.perWeek * days) / 7));
+    const end = C.addDays(w, 6), plan = C.plannedIn(g, w, end);
+    return plan > 0 && C.countDays(g, w, end) >= plan;
   };
   let w = C.weekStart(C.minDate(d, g.deadline)), n = 0;
   if (!ok(w)) w = C.addDays(w, -7);

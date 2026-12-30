@@ -11,6 +11,9 @@ export default async (req) => {
     let s;
     try { s = JSON.parse(text); } catch { return json({ error: 'json' }, 400); }
     if (!Array.isArray(s?.goals) || !Array.isArray(s?.reviews)) return json({ error: 'format' }, 400);
+    // Copie wa7da dyal data kif kanet 9bel "Nhari" (2.1), 9bel awel ktaba
+    const old = await store().get(key, { type: 'json' });
+    if (old) await store().setJSON(`backup/2.1/${user}`, old, { onlyIfNew: true });
     await store().setJSON(key, s);
     return json({ ok: true });
   }

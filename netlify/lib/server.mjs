@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import webpush from 'web-push';
+import { STORE } from './where.mjs';
 
-let open = () => getStore({ name: 'trackili', consistency: 'strong' });
+let open = () => getStore({ name: STORE, consistency: 'strong' });
 export const store = () => open();
 export const useStore = (fn) => { open = fn; }; // ghir l les tests
 export const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -33,12 +34,14 @@ export function validSub(sub) {
   } catch { return false; }
 }
 
+let push = (...a) => webpush.sendNotification(...a);
+export const usePush = (fn) => { push = fn; }; // ghir l les tests
 // Katrejje3 false ila l'abonnement ma b9ach khdam (app tms7at).
-export async function send(sub, message) {
+export async function send(sub, message, ttl = 6 * 3600) {
   const k = await vapid();
   const subject = (process.env.URL || '').startsWith('https://') ? process.env.URL : 'https://www.netlify.com';
   try {
-    await webpush.sendNotification(sub, JSON.stringify(message), { vapidDetails: { subject, ...k }, TTL: 6 * 3600, urgency: 'high' });
+    await push(sub, JSON.stringify(message), { vapidDetails: { subject, ...k }, TTL: ttl, urgency: 'high' });
     return true;
   } catch (e) {
     if (e.statusCode === 404 || e.statusCode === 410) return false;

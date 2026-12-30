@@ -25,6 +25,7 @@ const native = window.TrackiliApp || null;
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const offset = () => -new Date().getTimezoneOffset();
 const today = () => C.nowIn(tz).date;
+const minNow = () => C.nowIn(tz).min;
 const unit = (g) => (g.unit ? ' ' + g.unit : '');
 
 /* ---------- État ---------- */
@@ -48,7 +49,7 @@ function save() {
   celebrateNew();
   clearTimeout(save.t);
   planNative();
-  save.t = setTimeout(sync, 900);
+  save.t = setTimeout(() => { save.t = 0; sync(); }, 900);
 }
 const goal = (id) => state.goals.find((g) => g.id === id && !g.del);
 const touch = (g) => { g.u = Date.now(); };
@@ -58,15 +59,21 @@ async function api(path, opts = {}) {
   if (!r.ok || !r.headers.get('content-type')?.includes('json')) throw new Error(`HTTP ${r.status}`);
   return r.json();
 }
+// Kola action b notification dyalha: ra9m tabet mn l'id (1..99 dyal l'app)
+const noteId = (id) => 100 + [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000000007, 7);
 // Notifications dyal l'app Android: messages dyal 30 yom li jayin + l akhir dyal focus
 function planNative() {
   if (!native) return;
-  const list = [], now = Date.now(), at = (d, h) => new Date(`${d}T${String(h).padStart(2, '0')}:00:00`).getTime();
+  const list = [], now = Date.now(), at = (d, h, m = 0) => new Date(`${d}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`).getTime();
   if (localStorage.getItem(PUSH) === '1') {
     for (let i = 0; i < 30; i++) {
       const d = C.addDays(today(), i), sunday = C.sundayMessage(state, d);
       list.push({ id: 1, at: at(d, state.settings.hour), ...C.morningMessage(state, d), place: '#dashboard' });
       if (sunday) list.push({ id: 2, at: at(d, 19), title: sunday.title, body: sunday.body, place: '#sunday' });
+    }
+    for (let i = 0; i < 7; i++) {
+      const d = C.addDays(today(), i);
+      for (const x of C.remindersOn(state, d)) { const m = C.reminderMessage(state, x); list.push({ id: noteId(x.g.id), at: at(d, Math.floor(x.at / 60), x.at % 60), title: m.title, body: m.body, place: '#day' }); }
     }
     if (focus?.end) list.push({ id: 3, at: focus.end, title: T.focusDone, body: goal(focus.id)?.title || '', place: `#goal/${focus.id}` });
   }
@@ -137,9 +144,13 @@ const elbow = '<svg class="elbow" viewBox="0 0 34 40" aria-hidden="true"><path d
 function resultLine(g, d) {
   return `<b>${num(C.valueAt(g, d))}</b> / ${num(g.target)}${esc(unit(g))}`;
 }
+// "Tla, Jem3a · 18:00" bach tban f kola blassa
+const wdShort = (g) => [...g.wd].sort((a, b) => (a + 6) % 7 - (b + 6) % 7).map((w) => T.week[(w + 6) % 7]).join(', ');
+const span = (at, dur) => (dur ? T.fromTo(C.hhmm(at), C.hhmm(at + dur)) : C.hhmm(at));
+const whenLine = (g) => [C.fixedDays(g) ? wdShort(g) : '', C.toMin(g.time) === null ? '' : span(C.toMin(g.time), g.dur)].filter(Boolean).map((x) => ` · ${x}`).join('');
 function actionLine(g, d) {
-  if (C.isOnce(g)) return C.isDoneOn(g, d) ? T.doneOnce : T.onceBefore(dayLabel(g.deadline));
-  return `<b>${C.doneThisWeek(g, d)}</b> / ${g.perWeek} ${T.thisWeek}`;
+  if (C.isOnce(g)) return C.isDoneOn(g, d) ? T.doneOnce : T.onceBefore(dayLabel(g.deadline)) + whenLine(g);
+  return `<b>${C.doneThisWeek(g, d)}</b> / ${g.perWeek} ${T.thisWeek}${whenLine(g)}`;
 }
 
 function actionRow(g, d) {
@@ -149,13 +160,6 @@ function actionRow(g, d) {
     <button class="task-body" data-act="open" data-id="${g.id}"><span class="t">${esc(g.title)}</span><span class="s">${actionLine(g, d)}${G.weekStreak(g, d) > 1 ? `<em class="run">${iconSVG('flame')}${G.weekStreak(g, d)}</em>` : ''}</span></button>
     ${on ? '' : `<button class="play" data-act="focus-new" data-id="${g.id}" aria-label="${esc(T.focusOn(g.title))}">${iconSVG('timer')}</button>`}
   </li>`;
-}
-
-// Kola goal m3a les actions dyalo: [[goal wla null, actions]]
-function groups(list) {
-  const m = new Map();
-  for (const a of list) { const r = goal(a.parent) || null; m.set(r, [...(m.get(r) || []), a]); }
-  return [...m].sort((a, b) => !a[0] - !b[0]);
 }
 
 const tint = (g) => `style="--c:${G.colorOf(g?.type === 'action' ? goal(g.parent) : g)}"`;
@@ -184,6 +188,39 @@ function goalCard(g, d) {
     <div class="kids"><h3>${T.actions}</h3>${kids.length ? `<ul class="tasks">${kids.map((a) => actionRow(a, d)).join('')}</ul>` : `<p class="muted">${T.noActions}</p>`}
     <button class="link" data-act="new" data-type="action" data-parent="${g.id}">+ ${T.addAction}</button></div>
   </article>`;
+}
+
+/* ---------- Nhari (lfo9 dyal Dashboard) ---------- */
+const pushReady = () => localStorage.getItem(PUSH) === '1' && (native ? native.allowed() : 'Notification' in window && Notification.permission === 'granted');
+function dayView(d) {
+  const acts = C.live(state).filter((g) => g.type === 'action');
+  if (!acts.length) return '';
+  const now = minNow(), { timed, any, passed } = C.myDay(state, d, now);
+  const row = ({ g, at, state: st = '', done }) => {
+    const r = goal(g.parent), tag = st === 'now' ? T.nowTag : st === 'next' ? T.nextTag(T.lasts(at - now)) : st === 'past' ? T.pastTag : '';
+    return `<li class="slot ${st} ${done ? 'on' : ''}" ${tint(g)}>
+      <span class="at">${at === null ? '' : C.hhmm(at)}</span>
+      <button class="tick" data-act="tick" data-id="${g.id}" data-d="${d}" aria-pressed="${done}" aria-label="${esc(g.title)}"><i></i></button>
+      <button class="task-body" data-act="open" data-id="${g.id}">${tag ? `<em class="tag">${tag}</em>` : ''}<span class="t">${esc(g.title)}</span><span class="s">${[at !== null && g.dur ? T.untilT(C.hhmm(at + g.dur)) : '', r ? esc(r.title) : ''].filter(Boolean).join(' · ')}</span></button>
+      ${done ? '' : `<button class="play" data-act="focus-new" data-id="${g.id}" aria-label="${esc(T.focusOn(g.title))}">${iconSVG('timer')}</button>`}</li>`;
+  };
+  const mark = `<li class="now-row"><span>${C.hhmm(now)}</span><i></i></li>`, rows = timed.map(row);
+  rows.splice(passed, 0, mark);
+  const off = timed.some((x) => x.g.remind !== false) && !pushReady();
+  return `<section class="card day"><div class="between"><h2>${T.myDay}</h2><span class="muted">${T.week[(C.weekday(d) + 6) % 7]} ${dayLabel(d)}</span></div>
+    ${timed.length ? `<ul class="line">${rows.join('')}</ul>` : ''}
+    ${any.length ? `${timed.length ? `<h3>${T.anyTime}</h3>` : ''}<ul class="line any">${any.map(row).join('')}</ul>` : ''}
+    ${!timed.length && any.length ? `<p class="muted s">${T.addTimes}</p>` : ''}
+    ${!timed.length && !any.length ? `<p class="muted">${T.todayDone}</p>` : ''}
+    ${off ? `<p class="remind-off">${T.remindOff} <button class="link" data-act="push-on">${T.turnOn}</button></p>` : ''}</section>`;
+}
+// Kaytjedded kola d9i9a, bla ma ydi3 l focus dyal clavier
+function drawDay() {
+  const el = $('#day'), html = route() === 'dashboard' ? dayView(today()) : '';
+  if (drawDay.last === html) return;
+  const f = el.contains(document.activeElement) && document.activeElement.dataset;
+  el.innerHTML = drawDay.last = html;
+  if (f?.act) $(`[data-act="${f.act}"]${f.id ? `[data-id="${f.id}"]` : ''}`, el)?.focus({ preventScroll: true });
 }
 
 /* ---------- Dashboard ---------- */
@@ -265,11 +302,7 @@ function dashboard(d) {
     <section class="card coach"><h2>${T.coachTitle}</h2><p class="lead">${esc(say)}</p><div class="row">${go}</div></section>
     <section class="card">${levelBar(m)}<div class="between"><span class="run big-run">${iconSVG('flame')}${T.streakDays(m.streak)}</span><a class="link" href="#progress">${T.seeProgress}</a></div></section>
   </div>
-  <div class="cols">
-    <section class="card"><h2>${T.today}</h2>${todo.length ? groups(todo).map(([r, list]) => `<p class="group" ${tint(r)}>${r ? iconSVG(r.icon) + esc(r.title) : T.noResult}</p><ul class="tasks">${list.map((g) => actionRow(g, d)).join('')}</ul>`).join('')
-    : `<p class="muted">${acts.length ? T.todayDone : T.todayNone}</p><a class="link" href="#goals">${T.seeGoals}</a>`}</section>
-    <section class="card"><h2>${T.whereYouAre}</h2><p class="muted mark-note"><i></i>${T.markNote}</p><div class="goals">${top.map((g) => goalHead(g, d)).join('')}</div></section>
-  </div>
+  <section class="card"><h2>${T.whereYouAre}</h2><p class="muted mark-note"><i></i>${T.markNote}</p>${acts.length ? '' : `<p class="muted">${T.todayNone}</p>`}<div class="goals wide">${top.map((g) => goalHead(g, d)).join('')}</div></section>
   <section class="card"><div class="card-top"><div><h2>${T.yearTitle(C.YEAR)}</h2><p class="muted">${T.yearSub}</p></div>
     <p class="legend"><span><i class="k-line"></i>${T.you} <b>${pct(o.pct)}</b></span><span><i class="k-exp"></i>${T.plan} <b>${pct(o.plan)}</b></span></p></div>
     <div class="chart" id="c-year"></div>
@@ -366,7 +399,7 @@ const langButtons = (full) => LANGS.map(([k, name, abbr]) => `<button type="butt
 
 const APK = 'https://github.com/nadiramine1231-lab/trackili-goals/releases/latest/download/trackili.apk';
 function settingsView() {
-  const on = localStorage.getItem(PUSH) === '1' && (native ? native.allowed() : 'Notification' in window && Notification.permission === 'granted');
+  const on = pushReady(), quiet = state.settings.quiet;
   const app = native || matchMedia('(display-mode: standalone)').matches;
   return `<header class="page"><h1>${T.settingsTitle}</h1></header>
   <section class="card"><h2>${T.language}</h2><p class="muted">${T.langSub}</p><div class="langs big-langs" role="group" aria-label="${T.language}">${langButtons(true)}</div></section>
@@ -377,6 +410,8 @@ function settingsView() {
   <section class="card"><h2>${T.notifTitle}</h2><p class="muted">${T.notifSub}</p>
     <div class="row"><label class="inline">${T.at} <select id="hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === state.settings.hour ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select></label>
     ${on ? `<button class="btn" data-act="push-test">${T.testNow}</button><button class="btn ghost" data-act="push-off">${T.turnOff}</button>` : `<button class="btn" data-act="push-on">${T.turnOn}</button>`}</div>
+    <div class="quiet"><label class="switch"><input type="checkbox" id="quiet" ${quiet ? 'checked' : ''}><span>${T.quietTitle}<small>${T.quietSub}</small></span></label>
+      <div class="two" ${quiet ? '' : 'hidden'}><label class="stack">${T.quietFrom}<input type="time" id="q-from" value="${esc(quiet?.from || '22:00')}"></label><label class="stack">${T.quietTo}<input type="time" id="q-to" value="${esc(quiet?.to || '07:00')}"></label></div></div>
     <details><summary>${T.preview}</summary><p class="preview"></p></details></section>
   <section class="card"><h2>${T.appTitle}</h2><p class="muted">${native ? T.appVersion(esc(native.version())) : app ? T.inApp : T.appHow}</p>${app ? '' : `<div class="row"><a class="btn" href="${APK}">${T.getApk}</a></div><p class="muted s">${T.apkHelp}</p>`}${!app && installEvt ? `<div class="row"><button class="btn" data-act="install">${T.install}</button></div>` : ''}</section>
   ${logged() ? '' : `<section class="card"><h2>${T.syncTitle}</h2><p class="muted">${T.syncSub}</p>
@@ -634,7 +669,7 @@ function focusTick() {
   if (focus.end) focusTick.t = setTimeout(focusTick, 500);
 }
 
-const actionInput = (title = '', f = 3) => `<li><input name="a-title" maxlength="80" value="${esc(title)}" placeholder="${T.fActionEx}" aria-label="${T.action}"><select name="a-freq" aria-label="${T.fFreq}">${[1, 2, 3, 4, 5, 6, 7, 0].map((n) => `<option value="${n}" ${n === f ? 'selected' : ''}>${T.freq(n)}</option>`).join('')}</select><button type="button" class="x" data-act="row-del" aria-label="${T.remove}">✕</button></li>`;
+const actionInput = (title = '', f = 3, time = '') => `<li><input name="a-title" maxlength="80" value="${esc(title)}" placeholder="${T.fActionEx}" aria-label="${T.action}"><select name="a-freq" aria-label="${T.fFreq}">${[1, 2, 3, 4, 5, 6, 7, 0].map((n) => `<option value="${n}" ${n === f ? 'selected' : ''}>${T.freq(n)}</option>`).join('')}</select><input type="time" name="a-time" value="${time}" aria-label="${T.fTime}"><button type="button" class="x" data-act="row-del" aria-label="${T.remove}">✕</button></li>`;
 
 function formSheet({ g = {}, type, parent, idea }) {
   const t = g.type || type, res = C.live(state).filter((x) => x.type === 'result'), par = g.parent || parent || '', on = goal(parent);
@@ -661,6 +696,9 @@ function formSheet({ g = {}, type, parent, idea }) {
   return `${sheetTop(label)}<form id="goal-form" data-id="${g.id || ''}" data-type="action" novalidate>
     <label class="stack">${T.fAction}<input name="title" maxlength="80" value="${esc(g.title)}" placeholder="${T.fActionEx}"><small>${T.fActionHelp}</small></label>
     <fieldset><legend>${T.fFreq}</legend><div class="freq">${[1, 2, 3, 4, 5, 6, 7, 0].map((n) => `<label><input type="radio" name="perWeek" value="${n}" ${n === (g.perWeek ?? 3) ? 'checked' : ''}><span>${n || T.once}</span></label>`).join('')}</div><small>${T.fFreqHelp}</small></fieldset>
+    <fieldset><legend>${T.fDays}</legend><div class="freq days-in">${[1, 2, 3, 4, 5, 6, 0].map((w, i) => `<label><input type="checkbox" name="wd" value="${w}" ${g.wd?.includes(w) ? 'checked' : ''}><span>${T.week[i]}</span></label>`).join('')}</div><small>${T.fDaysHelp}</small></fieldset>
+    <div class="two"><label class="stack">${T.fTime}<input type="time" name="time" value="${esc(g.time)}"></label><label class="stack">${T.fDur}<input inputmode="numeric" autocomplete="off" maxlength="3" name="dur" value="${g.dur || ''}" placeholder="45"></label><small>${T.fTimeHelp}</small></div>
+    <label class="switch"><input type="checkbox" name="remind" ${g.remind === false ? '' : 'checked'}><span>${T.fRemind}<small>${T.fRemindHelp}</small></span></label>
     ${on ? `<input type="hidden" name="parent" value="${on.id}">` : `<label class="stack">${T.fParent}<select name="parent"><option value="">${T.fNoParent}</option>${res.map((r) => `<option value="${r.id}" ${r.id === par ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></label>`}
     ${when}
     <p class="err" role="alert"></p><button class="btn wide">${g.id ? T.save : T.createAction}</button></form>`;
@@ -699,7 +737,7 @@ function goalChart(g, d) {
 }
 
 /* ---------- Rendu ---------- */
-const ROUTES = { goals: 'goals', progress: 'progress', sunday: 'sunday', dimanche: 'sunday', settings: 'settings', reglages: 'settings' , users: 'users' };
+const ROUTES = { goals: 'goals', progress: 'progress', sunday: 'sunday', dimanche: 'sunday', settings: 'settings', reglages: 'settings', day: 'dashboard', users: 'users' };
 const openId = () => (location.hash.startsWith('#goal/') ? location.hash.slice(6) : '');
 const route = () => { const r = openId() ? 'goal' : ROUTES[location.hash.slice(1)] || 'dashboard'; return r === 'users' && !isAdmin() ? 'dashboard' : r; };
 // Li barra dyal les pages: menu, langue, <html lang>
@@ -724,6 +762,7 @@ function render() {
   const rw = C.reviewWeek(state, d);
   $('.badge').hidden = rw.reviewed || rw.early || !C.live(state).length;
   if (r === 'dashboard') $('#hero-text').innerHTML = heroText(d);
+  drawDay();
   // Page dyal goal katakhod loun dyalo, 7ta l charts
   const shown = r === 'goal' && goal(openId());
   view.classList.toggle('tinted', !!shown);
@@ -790,7 +829,7 @@ const acts = {
   'focus-toggle': () => { const left = focusLeft(); keepFocus({ ...focus, end: focus.end ? 0 : Date.now() + left, left }); drawSheet(); },
   'focus-stop': () => endFocus(false),
   'row-add': () => { $('#a-list').insertAdjacentHTML('beforeend', actionInput()); $('#a-list li:last-child input').focus(); },
-  'row-del': (b) => { const li = b.closest('li'); if ($$('#a-list li').length > 1) li.remove(); else $('input', li).value = ''; },
+  'row-del': (b) => { const li = b.closest('li'); if ($$('#a-list li').length > 1) li.remove(); else $$('input', li).forEach((i) => { i.value = ''; }); },
   edit: (b) => openSheet({ g: goal(b.dataset.id) }),
   tick: (b) => {
     const g = goal(b.dataset.id), day = b.dataset.d;
@@ -804,7 +843,7 @@ const acts = {
     if (!was) { scene?.pulse(); navigator.vibrate?.(18); }
     save();
     // l focus kayb9a f nefs lbouton mn b3d rendu
-    $(`${sheet && $('#dlg').open ? '#dlg' : '#view'} [data-act=tick][data-id="${g.id}"][data-d="${day}"]`)?.focus({ preventScroll: true });
+    $(`${sheet && $('#dlg').open ? '#dlg' : 'main'} [data-act=tick][data-id="${g.id}"][data-d="${day}"]`)?.focus({ preventScroll: true });
   },
   'del-entry': (b) => { const g = goal(b.dataset.id); g.entries = g.entries.filter((e) => e.d !== b.dataset.d); touch(g); save(); },
   delete: (b) => {
@@ -892,13 +931,21 @@ function submitGoal(f) {
     next.why = v.why.trim(); next.icon = v.icon; next.reward = v.reward.trim(); next.area = v.area; next.start = parseNum(v.start || '0'); next.target = parseNum(v.target); next.unit = v.unit.trim();
     if (next.start === null || next.target === null) { err.textContent = T.eNum; return; }
     if (next.start === next.target) { err.textContent = T.eSame; return; }
-  } else { next.perWeek = Number(v.perWeek); next.parent = v.parent || null; }
+  } else {
+    const wd = new FormData(f).getAll('wd').map(Number), dur = v.dur.trim() ? parseNum(v.dur) : 0;
+    if (dur === null || dur < 0 || dur > 720 || (v.dur.trim() && !Number.isInteger(dur))) { err.textContent = T.eDur; return; }
+    next.parent = v.parent || null;
+    next.perWeek = wd.length || Number(v.perWeek);
+    // Les champs li khawyin kaytmes7ou, bach l actions l9dam yb9aw kifma kanou
+    const extra = { wd: wd.length ? wd : null, time: C.toMin(v.time) === null ? null : v.time, dur: dur || null, remind: v.remind ? null : false };
+    for (const [k, x] of Object.entries(extra)) if (x === null) delete g[k]; else next[k] = x;
+  }
   Object.assign(g, next);
   touch(g);
   if (!old) state.goals.push(g);
   $$('#a-list li', f).forEach((li, i) => {
-    const t = $('input', li).value.trim();
-    if (t) state.goals.push({ id: crypto.randomUUID(), type: 'action', from: g.from, days: {}, title: t, perWeek: Number($('select', li).value), parent: g.id, deadline: g.deadline, u: Date.now() + i });
+    const t = $('input', li).value.trim(), time = $('[name=a-time]', li).value;
+    if (t) state.goals.push({ id: crypto.randomUUID(), type: 'action', from: g.from, days: {}, title: t, perWeek: Number($('select', li).value), parent: g.id, deadline: g.deadline, ...(C.toMin(time) === null ? {} : { time }), u: Date.now() + i });
   });
   scene?.pulse();
   $('#dlg').close();
@@ -964,6 +1011,16 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'note') draftNote = e.target.value;
 });
 document.addEventListener('change', async (e) => {
+  // Ayam m7eddin w "ch7al mn nhar" kaymchiw m3a ba3dhom
+  const gf = e.target.closest('#goal-form');
+  if (gf && e.target.name === 'wd') { const n = $$('[name=wd]:checked', gf).length; if (n) $(`[name=perWeek][value="${n}"]`, gf).checked = true; }
+  if (gf && e.target.name === 'perWeek') $$('[name=wd]', gf).forEach((x) => { x.checked = false; });
+  if (['quiet', 'q-from', 'q-to'].includes(e.target.id)) {
+    const from = $('#q-from').value, to = $('#q-to').value;
+    state.settings = { ...state.settings, quiet: $('#quiet').checked && from && to ? { from, to } : null, u: Date.now() };
+    save();
+    $(`#${e.target.id}`)?.focus({ preventScroll: true });
+  }
   if (e.target.id === 'hour') { state.settings = { ...state.settings, hour: Number(e.target.value), u: Date.now() }; save(); refreshSub(); }
   if (e.target.id === 'import') {
     try {
@@ -976,12 +1033,13 @@ document.addEventListener('change', async (e) => {
   }
 });
 $('#dlg').addEventListener('close', () => { sheet = null; });
-addEventListener('hashchange', render);
+addEventListener('hashchange', () => { render(); if (location.hash === '#day') scrollTo(0, 0); });
+setInterval(() => { if (!document.hidden) drawDay(); }, 20000);
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (route() === 'settings') render(); });
 let rz, lastW = innerWidth;
 addEventListener('resize', () => { if (innerWidth === lastW) return; lastW = innerWidth; clearTimeout(rz); rz = setTimeout(() => { if (route() === 'dashboard') dashboardCharts(today()); if (route() === 'progress') weekdayChart(); if (route() === 'goal') goalCharts(today()); }, 150); });
 let day = today();
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (day !== today()) { day = today(); render(); refreshSub(); } sync(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (save.t) { clearTimeout(save.t); save.t = 0; sync(); } return; } if (day !== today()) { day = today(); render(); } drawDay(); refreshSub(); sync(); });
 
 $('.brand .mark').innerHTML = markSVG();
 render();

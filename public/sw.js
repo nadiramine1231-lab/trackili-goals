@@ -1,5 +1,5 @@
 // Service worker: l'app khdama offline + notifications.
-const CACHE = 'trackili-v10';
+const CACHE = 'trackili-v11';
 const SHELL = ['/', '/style.css', '/fonts/archivo-latin.woff2', '/app.js', '/core.js', '/game.js', '/i18n.js', '/charts.js', '/logo.js', '/icons.js', '/scene.js', '/vendor/three.module.min.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -24,7 +24,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   const m = e.data ? e.data.json() : { title: 'Trackili MyGoals', body: 'Open the app to see your goals.' };
   e.waitUntil(self.registration.showNotification(m.title, {
-    body: m.body, icon: '/icons/icon-192.png', badge: '/icons/badge.png', tag: 'trackili', renotify: true, data: { url: m.url || '/' },
+    body: m.body, icon: '/icons/icon-192.png', badge: '/icons/badge.png', tag: m.tag || 'trackili', renotify: true, data: { url: m.url || '/' },
   }));
 });
 self.addEventListener('notificationclick', (e) => {

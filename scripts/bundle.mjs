@@ -15,3 +15,10 @@ const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < 
 const id = sha(JSON.stringify(sorted)).slice(0, 16);
 writeFileSync(new URL('bundle.json', root), JSON.stringify({ id, files: sorted, html: readFileSync(new URL('index.html', root), 'utf8') }));
 console.log(id, Object.keys(sorted).length);
+
+// Netlify kat3ti CONTEXT f build: ay 7aja machi production kat5dem b store bo7do
+const { CONTEXT } = process.env;
+if (CONTEXT && CONTEXT !== 'production') {
+  writeFileSync(new URL('../netlify/lib/where.mjs', import.meta.url), "export const STORE = 'trackili-preview';\n");
+  console.log('preview: data bo7dha');
+}

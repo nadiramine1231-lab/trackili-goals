@@ -15,19 +15,23 @@ export const weekStart = (d) => addDays(d, -((weekday(d) + 6) % 7)); // Tnin
 export const minDate = (a, b) => (a < b ? a : b);
 export const maxDate = (a, b) => (a > b ? a : b);
 
+// Wa9t: 'HH:MM' <-> d9aye9 mn nos lil
+export const toMin = (t) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(t || '') ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null);
+export const hhmm = (m) => { const x = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
+
 export function nowIn(tz, at = new Date()) {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
-      timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+      timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
     }).formatToParts(at).map((x) => [x.type, x.value]),
   );
-  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), min: Number(p.hour) * 60 + Number(p.minute) };
 }
 
 // L serveur kaykhdem b décalage dyal téléphone (d9aye9 mn UTC), machi b tz dyalo.
 export function nowAtOffset(min, at = new Date()) {
   const iso = new Date(at.getTime() + min * 60000).toISOString();
-  return { date: iso.slice(0, 10), hour: Number(iso.slice(11, 13)) };
+  return { date: iso.slice(0, 10), hour: Number(iso.slice(11, 13)), min: toMin(iso.slice(11, 16)) };
 }
 
 /* ---------- Goals ---------- */
@@ -50,7 +54,18 @@ export function valueAt(g, d) {
 export const lastEntry = (g, d) => (g.entries || []).filter((e) => e.d <= d).map((e) => e.d).sort().pop() || null;
 export const countDays = (g, from, to) => Object.keys(g.days || {}).filter((d) => d >= from && d <= to).length;
 export const totalDays = (g) => Math.max(1, diff(g.from, g.deadline) + (g.type === 'action' ? 1 : 0));
-export const planned = (g) => (isOnce(g) ? 1 : Math.max(1, Math.round((g.perWeek * totalDays(g)) / 7)));
+// wd = ayam m7eddin (0 = l7ed). Bla wd: ay nhar, 7ta ykmel perWeek. Mlli kayn wd, perWeek = ch7al mn nhar fih.
+export const fixedDays = (g) => !!g.wd?.length;
+// Ch7al khassha tdar bin a w b (dakhlin)
+export function plannedIn(g, a, b) {
+  const from = maxDate(g.from, a), to = minDate(g.deadline, b), days = diff(from, to) + 1;
+  if (days <= 0) return 0;
+  if (!fixedDays(g)) return Math.max(1, Math.round((g.perWeek * days) / 7));
+  let n = Math.floor(days / 7) * g.wd.length;
+  for (let i = days - (days % 7); i < days; i++) if (g.wd.includes(weekday(addDays(from, i)))) n++;
+  return n;
+}
+export const planned = (g) => (isOnce(g) ? 1 : Math.max(1, plannedIn(g, g.from, g.deadline)));
 
 export function progressAt(g, d) {
   if (g.type === 'result') return clamp((valueAt(g, d) - g.start) / (g.target - g.start));
@@ -118,20 +133,54 @@ export function todayActions(s, d) {
   return live(s).filter((g) => g.type === 'action' && (
     isOnce(g)
       ? d >= g.from && (!countDays(g, '0000', d) || g.days[d])
-      : activeOn(g, d) && (g.days?.[d] || doneThisWeek(g, d) < g.perWeek)
+      : activeOn(g, d) && (g.days?.[d] || (fixedDays(g) ? g.wd.includes(weekday(d)) : doneThisWeek(g, d) < g.perWeek))
   ));
 }
 export const isDoneOn = (g, d) => (isOnce(g) ? countDays(g, '0000', '9999') > 0 : !!g.days?.[d]);
+
+/* ---------- Nhari ---------- */
+// Wa9t dyal action f nhar d (d9aye9), null ila ma 3ndhach. "Merra we7da" kaykhdem wa9tha ghir f akhir nhar.
+export const startOn = (g, d) => (isOnce(g) && d !== g.deadline ? null : toMin(g.time));
+const SOON = 30; // action bla moudda kat3tabar "daba" 30 d9i9a
+// Lyoum mertteb b l wa9t. state: done | now | next (wa7da safi) | later | past
+export function myDay(s, d, now) {
+  const all = todayActions(s, d).map((g) => ({ g, at: startOn(g, d), done: isDoneOn(g, d) }));
+  const timed = all.filter((x) => x.at !== null).sort((a, b) => a.at - b.at || (a.g.id < b.g.id ? -1 : 1));
+  for (const x of timed) {
+    x.end = x.g.dur ? x.at + x.g.dur : null;
+    x.state = x.done ? 'done' : x.at > now ? 'later' : now < (x.end ?? x.at + SOON) ? 'now' : 'past';
+  }
+  const next = timed.find((x) => x.state === 'later');
+  if (next && !timed.some((x) => x.state === 'now')) next.state = 'next';
+  return { timed, any: all.filter((x) => x.at === null), passed: timed.filter((x) => x.at <= now).length };
+}
+// Sa3at sokat: 22:00 -> 07:00 kaydouz 3la nos lil
+export function isQuiet(quiet, min) {
+  const a = toMin(quiet?.from), b = toMin(quiet?.to), m = ((min % 1440) + 1440) % 1440;
+  if (a === null || b === null || a === b) return false;
+  return a < b ? m >= a && m < b : m >= a || m < b;
+}
+// Reminders dyal nhar d: ghir li ma tdaratch, che3la, w machi f sa3at sokat
+export function remindersOn(s, d) {
+  return todayActions(s, d).filter((g) => g.remind !== false && !isDoneOn(g, d))
+    .map((g) => ({ g, d, at: startOn(g, d) })).filter((x) => x.at !== null && !isQuiet(s.settings?.quiet, x.at));
+}
+// Li wsel wa9thom f akhir `back` d9i9a (7ta li b9aw mn lbare7 mn b3d nos lil)
+export function dueReminders(s, { date, min }, back = 30) {
+  const hit = (d, shift) => remindersOn(s, d).filter((x) => min + shift - x.at >= 0 && min + shift - x.at < back);
+  return [...(min < back ? hit(addDays(date, -1), 1440) : []), ...hit(date, 0)];
+}
+export function reminderMessage(s, { g, at }) {
+  const N = strings(s.settings?.lang).n;
+  return { title: quote(g.title, 60), body: N.at(hhmm(at), g.dur ? hhmm(at + g.dur) : ''), url: '/#day', tag: `action-${g.id}` };
+}
 
 // L'khedma dyal simana: ch7al dert mn li khassek (0..1), null ila ma kan walo.
 export function weekWork(s, monday) {
   let done = 0, plan = 0;
   for (const g of live(s)) {
     if (g.type !== 'action' || isOnce(g)) continue;
-    const a = maxDate(g.from, monday), b = minDate(g.deadline, addDays(monday, 6));
-    const days = diff(a, b) + 1;
-    if (days <= 0) continue;
-    const p = Math.max(1, Math.round((g.perWeek * days) / 7));
+    const p = plannedIn(g, monday, addDays(monday, 6));
     plan += p;
     done += Math.min(p, countDays(g, monday, addDays(monday, 6)));
   }
@@ -175,7 +224,7 @@ const turn = (arr, d) => arr[Math.abs(diff(YEAR_START, d)) % arr.length];
 export function morningMessage(s, d) {
   const T = strings(s.settings?.lang), N = T.n, goals = live(s);
   const hello = N.hello(s.settings?.name || '');
-  if (!goals.length) return { title: hello, body: N.empty(YEAR) };
+  if (!goals.length) return { title: hello, body: N.empty(YEAR), tag: 'morning' };
   const o = overall(s, d);
   const title = o.key === 'done' ? N.done : turn(N[o.key], d)(pc(o.pct), pc(o.plan));
   const lines = [];
@@ -191,13 +240,13 @@ export function morningMessage(s, d) {
     if (whys.length) lines.push(N.why(quote(turn(whys, d).why, 60)));
   }
   if (!lines.length) lines.push(N.fine);
-  return { title: `${hello} ${title}`, body: lines.join('\n') };
+  return { title: `${hello} ${title}`, body: lines.join('\n'), tag: 'morning' };
 }
 
 export function sundayMessage(s, d) {
   if (weekday(d) !== 0 || !live(s).length || s.reviews.some((r) => r.week === weekStart(d))) return null;
   const N = strings(s.settings?.lang).n, name = s.settings?.name;
-  return { title: name ? `${name}: ${N.sunT.charAt(0).toLowerCase()}${N.sunT.slice(1)}` : N.sunT, body: N.sunB, url: '/#sunday' };
+  return { title: name ? `${name}: ${N.sunT.charAt(0).toLowerCase()}${N.sunT.slice(1)}` : N.sunT, body: N.sunB, url: '/#sunday', tag: 'sunday' };
 }
 
 // Ch7al mn action tdarat f had nhar (l calendrier).
