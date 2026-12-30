@@ -71,9 +71,11 @@ export function barChart(el, { bars, label, every = 0, height = 220 }) {
   let s = '';
   bars.forEach((b, i) => {
     const cx = step * (i + 0.5), v = b.plan ? Math.min(1, b.done / b.plan) : 0;
-    s += shape(cx, full, 'bar-track');
-    if (v > 0) s += shape(cx, Math.max(4, full * v), `bar${b.now ? ' now' : ''}`);
-    if (b.plan && (step >= 38 || b.now)) s += `<text class="${b.now ? 'strong' : ''}" x="${cx}" y="${top - 9}" text-anchor="middle">${b.text ?? `${b.done}/${b.plan}`}</text>`;
+    // size: ila l plan kaykber mn bar l bar (tri9 chher b chher)
+    const tall = Math.max(6, full * (b.size ?? 1));
+    s += shape(cx, tall, 'bar-track');
+    if (v > 0) s += shape(cx, Math.max(4, tall * v), `bar${b.now ? ' now' : ''}`);
+    if (b.plan && (step >= 38 || b.now)) s += `<text class="${b.now ? 'strong' : ''}" x="${cx}" y="${H - B - tall - 9}" text-anchor="middle">${b.text ?? `${b.done}/${b.plan}`}</text>`;
     if (Math.abs(last - i) % each === 0) s += `<text x="${cx}" y="${H - 8}" text-anchor="${i === 0 && step < 50 ? 'start' : i === bars.length - 1 && step < 50 ? 'end' : 'middle'}" ${i === 0 && step < 50 ? `dx="${-w / 2}"` : i === bars.length - 1 && step < 50 ? `dx="${w / 2}"` : ''}>${esc(b.label)}</text>`;
     s += `<rect class="hit" data-i="${i}" x="${cx - step / 2}" y="0" width="${step}" height="${H - B}" fill="transparent"/>`;
   });
@@ -113,4 +115,11 @@ export function dayGrid(el, { months, start, now, count, tipText, label, T }) {
   svg.addEventListener('pointermove', show);
   svg.addEventListener('pointerdown', show);
   svg.addEventListener('pointerleave', () => { tip.hidden = true; });
+}
+
+// Chart sghir l l carte dyal goal: l plan b no9at, nta b khett. Kolchi mn 0 l 1.
+export function spark({ from, to, now, pts, plan }) {
+  const span = Math.max(1, diff(from, to)), x = (d) => ((diff(from, minDate(d, to)) / span) * 292 + 4).toFixed(1), y = (v) => (52 - v * 44).toFixed(1);
+  const line = pts.map(([d, v]) => `${x(d)},${y(v)}`), [ld, lv] = pts.at(-1);
+  return `<svg class="spark" viewBox="0 0 300 60" aria-hidden="true"><line class="grid" x1="4" x2="296" y1="52" y2="52"/><polyline class="exp-line" points="${plan.map(([d, v]) => `${x(d)},${y(v)}`).join(' ')}"/>${pts.length > 1 ? `<polygon class="spark-fill" points="${line[0].split(',')[0]},52 ${line.join(' ')} ${x(ld)},52"/><polyline class="line" points="${line.join(' ')}"/>` : ''}<line class="now-line" x1="${x(now)}" x2="${x(now)}" y1="6" y2="52"/><circle class="dot" cx="${x(ld)}" cy="${y(lv)}" r="5"/></svg>`;
 }

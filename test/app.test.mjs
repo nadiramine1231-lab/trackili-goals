@@ -61,3 +61,34 @@ test('kola fichier dyal l app kayn f service worker (offline)', () => {
   for (const f of readdirSync(new URL('../public', import.meta.url)).filter((x) => x.endsWith('.js') && x !== 'sw.js')) assert.ok(sw.includes(`'/${f}'`), f);
   for (const [, f] of sw.matchAll(/'(\/[^']+\.(?:js|css|png|webmanifest))'/g)) assert.ok(existsSync(new URL(`../public${f}`, import.meta.url)), f);
 });
+
+test('t7lil dyal goal: sor3a, tri9, score, coach', () => {
+  const g = result({ entries: [{ d: '2027-03-01', v: 100 }, { d: '2027-03-29', v: 140 }] }), d = '2027-03-29', s = st([g, action({ days: { '2027-03-29': 1 } })]);
+  assert.equal(G.pace(g, d).now, 10);
+  assert.ok(G.pace(g, d).need > 20);
+  assert.equal(G.road(g, d).length, 12);
+  assert.equal(G.road(g, d)[11].plan, 1);
+  assert.equal(G.road(g, d)[3].you, null);
+  const h = G.health(s, g, d);
+  assert.ok(h.score > 0 && h.score < 100 && h.parts.update === 1);
+  assert.deepEqual(G.coach(s, g, d).map((x) => x[0]), ['cFaster', 'cWeak', 'cWeek']);
+  // Goal jdid: walo score, walo sor3a, walakin l coach w tri9 kaynin
+  const n = result({ from: '2026-12-30' }), day = '2026-12-30';
+  assert.equal(G.health(st([n]), n, day).score, null);
+  assert.equal(G.pace(n, day).now, null);
+  assert.deepEqual(G.coach(st([n]), n, day), [['cNoAction']]);
+  assert.equal(G.road(n, day).length, 13);
+  // Li na9es (wzen): sor3a salba, score kaytla3
+  const w = result({ start: 85, target: 75, entries: [{ d: '2027-03-28', v: 80 }] });
+  assert.ok(G.pace(w, d).now < 0 && G.health(st([w]), w, d).parts.plan === 1);
+});
+
+test("bundle dyal l'app Android fih kola fichier li kaytleb l'app", async () => {
+  await import('../scripts/bundle.mjs');
+  const root = new URL('../public/', import.meta.url), { id, files, html } = JSON.parse(readFileSync(new URL('bundle.json', root), 'utf8'));
+  assert.match(id, /^[0-9a-f]{16}$/);
+  assert.equal(html, readFileSync(new URL('index.html', root), 'utf8'));
+  const text = [html, ...Object.keys(files).filter((f) => /\/[a-z0-9]+\.(js|css)$/.test(f)).map((f) => readFileSync(new URL(`.${f}`, root), 'utf8'))].join('\n');
+  for (const [, f] of text.matchAll(/["'(](\/(?:fonts|icons|vendor)\/[\w.-]+)/g)) assert.ok(files[f], f);
+  assert.ok(!/fonts\.g(oogleapis|static)/.test(text), 'bla Google Fonts');
+});

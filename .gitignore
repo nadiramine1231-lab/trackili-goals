@@ -4,3 +4,4 @@ android/.gradle
 android/**/build
 *.jks
 *.apk
+public/bundle.json

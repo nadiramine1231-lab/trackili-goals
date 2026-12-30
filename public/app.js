@@ -1,5 +1,5 @@
 import * as C from './core.js';
-import { lineChart, barChart, dayGrid } from './charts.js';
+import { lineChart, barChart, dayGrid, spark } from './charts.js';
 import { LANGS, strings, dayLabel as dayText } from './i18n.js';
 import { markSVG } from './logo.js';
 import * as G from './game.js';
@@ -20,6 +20,8 @@ function parseNum(raw) {
   t = t.replace(',', '.');
   return t === '' || !Number.isFinite(Number(t)) ? null : Number(t);
 }
+// L'app Android (MainActivity.java) kat3ti had l'objet. F navigateur makaynch.
+const native = window.TrackiliApp || null;
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const offset = () => -new Date().getTimezoneOffset();
 const today = () => C.nowIn(tz).date;
@@ -45,6 +47,7 @@ function save() {
   render();
   celebrateNew();
   clearTimeout(save.t);
+  planNative();
   save.t = setTimeout(sync, 900);
 }
 const goal = (id) => state.goals.find((g) => g.id === id && !g.del);
@@ -54,6 +57,20 @@ async function api(path, opts = {}) {
   const r = await fetch(`/api/${path}`, { ...opts, headers: { 'content-type': 'application/json', 'x-trackili-code': code } });
   if (!r.ok || !r.headers.get('content-type')?.includes('json')) throw new Error(`HTTP ${r.status}`);
   return r.json();
+}
+// Notifications dyal l'app Android: messages dyal 30 yom li jayin + l akhir dyal focus
+function planNative() {
+  if (!native) return;
+  const list = [], now = Date.now(), at = (d, h) => new Date(`${d}T${String(h).padStart(2, '0')}:00:00`).getTime();
+  if (localStorage.getItem(PUSH) === '1') {
+    for (let i = 0; i < 30; i++) {
+      const d = C.addDays(today(), i), sunday = C.sundayMessage(state, d);
+      list.push({ id: 1, at: at(d, state.settings.hour), ...C.morningMessage(state, d), place: '#dashboard' });
+      if (sunday) list.push({ id: 2, at: at(d, 19), title: sunday.title, body: sunday.body, place: '#sunday' });
+    }
+    if (focus?.end) list.push({ id: 3, at: focus.end, title: T.focusDone, body: goal(focus.id)?.title || '', place: `#goal/${focus.id}` });
+  }
+  native.plan(JSON.stringify(list.filter((x) => x.at > now)));
 }
 async function sync() {
   let done = false;
@@ -68,6 +85,7 @@ async function sync() {
     syncInfo = () => T.syncOk(at.toLocaleTimeString(T.locale, { hour: '2-digit', minute: '2-digit' }));
     if (changed) { render(); won = G.game(state, today()); }
     done = true;
+    planNative();
   } catch {
     const on = navigator.onLine;
     syncInfo = () => (on ? T.syncErr : T.syncOff);
@@ -142,12 +160,21 @@ function groups(list) {
 
 const tint = (g) => `style="--c:${G.colorOf(g?.type === 'action' ? goal(g.parent) : g)}"`;
 const goalIcon = (g) => (g.type === 'result' ? `<i class="g-ic" ${tint(g)}>${iconSVG(g.icon)}</i>` : '');
+// Progression (0..1) nhar b nhar, ghir fin kayn tbdil
+function curve(g, d) {
+  const days = g.type === 'result' ? (g.entries || []).map((e) => e.d) : Object.keys(g.days || {});
+  const at = [...new Set(days.filter((x) => x > g.from && x <= d))].sort();
+  return [[g.from, g.type === 'result' ? 0 : C.progressAt(g, g.from)], ...at.map((x) => [x, C.progressAt(g, x)]), ...(d > g.from ? [[C.minDate(d, g.deadline), C.progressAt(g, d)]] : [])];
+}
+const sparkOf = (g, d) => spark({ from: g.from, to: g.deadline, now: d, pts: curve(g, d), plan: [[g.from, 0], [g.deadline, 1]] });
+const scoreTag = (g, d) => { const { score } = G.health(state, g, d); return score === null ? '' : `<span>${T.score} <b>${score}/100</b></span>`; };
 const goalHead = (g, d) => {
   const st = C.status(g, d);
   return `<button class="goal-head" ${tint(g)} data-act="open" data-id="${g.id}">
       <span class="g-title">${goalIcon(g)}<span>${esc(g.title)}${g.pin ? `<small class="main-tag">${iconSVG('pin')}${T.mainGoal}</small>` : ''}</span></span><span class="g-pct">${pct(st.pct)}</span>
       ${trace(st.pct, st.exp, st.key)}
       <span class="g-sub">${g.type === 'result' ? resultLine(g, d) : actionLine(g, d)}</span>${chip(st)}
+      ${C.isOnce(g) ? '' : `${sparkOf(g, d)}<span class="g-facts"><span>${T.daysLeftN(Math.max(0, C.diff(d, g.deadline)))}</span>${scoreTag(g, d)}<span class="g-more">${T.seeCharts}</span></span>`}
     </button>`;
 };
 
@@ -337,9 +364,10 @@ function reviewView(d) {
 /* ---------- Settings ---------- */
 const langButtons = (full) => LANGS.map(([k, name, abbr]) => `<button type="button" data-act="lang" data-lang="${k}" lang="${strings(k).htmlLang}" aria-label="${name}" aria-pressed="${strings(k) === T}">${full ? name : abbr}</button>`).join('');
 
+const APK = 'https://github.com/nadiramine1231-lab/trackili-goals/releases/latest/download/trackili.apk';
 function settingsView() {
-  const on = localStorage.getItem(PUSH) === '1' && 'Notification' in window && Notification.permission === 'granted';
-  const app = matchMedia('(display-mode: standalone)').matches;
+  const on = localStorage.getItem(PUSH) === '1' && (native ? native.allowed() : 'Notification' in window && Notification.permission === 'granted');
+  const app = native || matchMedia('(display-mode: standalone)').matches;
   return `<header class="page"><h1>${T.settingsTitle}</h1></header>
   <section class="card"><h2>${T.language}</h2><p class="muted">${T.langSub}</p><div class="langs big-langs" role="group" aria-label="${T.language}">${langButtons(true)}</div></section>
   <section class="card"><h2>${T.nameTitle}</h2><p class="muted">${T.nameSub}</p><form id="name-form" class="row"><input id="name" maxlength="30" autocomplete="given-name" value="${esc(state.settings.name || '')}" placeholder="${T.nameEx}" aria-label="${T.nameTitle}"><button class="btn">${T.save}</button></form></section>
@@ -350,7 +378,7 @@ function settingsView() {
     <div class="row"><label class="inline">${T.at} <select id="hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === state.settings.hour ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select></label>
     ${on ? `<button class="btn" data-act="push-test">${T.testNow}</button><button class="btn ghost" data-act="push-off">${T.turnOff}</button>` : `<button class="btn" data-act="push-on">${T.turnOn}</button>`}</div>
     <details><summary>${T.preview}</summary><p class="preview"></p></details></section>
-  <section class="card"><h2>${T.appTitle}</h2><p class="muted">${app ? T.inApp : T.appHow}</p>${!app && installEvt ? `<div class="row"><button class="btn" data-act="install">${T.install}</button></div>` : ''}</section>
+  <section class="card"><h2>${T.appTitle}</h2><p class="muted">${native ? T.appVersion(esc(native.version())) : app ? T.inApp : T.appHow}</p>${app ? '' : `<div class="row"><a class="btn" href="${APK}">${T.getApk}</a></div><p class="muted s">${T.apkHelp}</p>`}${!app && installEvt ? `<div class="row"><button class="btn" data-act="install">${T.install}</button></div>` : ''}</section>
   ${logged() ? '' : `<section class="card"><h2>${T.syncTitle}</h2><p class="muted">${T.syncSub}</p>
     <div class="row"><code id="code">${esc(code)}</code><button class="btn ghost" data-act="copy">${T.copy}</button></div>
     <form id="join" class="row"><input id="join-code" autocomplete="off" placeholder="${T.otherCode}" aria-label="${T.otherCode}"><button class="btn ghost">${T.link}</button></form>
@@ -461,6 +489,27 @@ function monthGains(g, d) {
 const monthName = (m) => dayLabel(`${m}-01`).replace(/^\d+ /, '');
 const signed = (v) => `${v > 0 ? '+' : ''}${short(Math.round(v * 100) / 100)}`;
 
+// Bars b l3erd: [smiya, valeur 0..1, texte, plan?]
+const hbars = (rows) => `<ul class="hbars">${rows.map(([l, v, t, c = '']) => `<li class="${c}"><span>${l}</span><b>${t}</b><i style="--p:${Math.max(0, Math.min(1, v))}"></i></li>`).join('')}</ul>`;
+const rate = (g) => (v) => (g.type === 'result' ? `${signed(v)}${unit(g)}` : num(v));
+// T7lil: score, coach, sor3a, tri9 chher b chher, actions, tafasil
+function analysis(g, d) {
+  const h = G.health(state, g, d), p = G.pace(g, d), r = rate(g), dir = g.type === 'result' ? Math.sign(g.target - g.start) : 1;
+  const say = ([k, ...a]) => T[k](...(k === 'cFaster' || k === 'cStill' ? a.map(r) : a));
+  const top = Math.max(p.need * dir, (p.now || 0) * dir) || 1;
+  const cards = `<div class="cols"><section class="card"><h2>${T.scoreTitle}</h2>${h.score === null ? `<p class="muted">${T.scoreNew}</p>` : `<p class="score"><b>${h.score}</b><span>/100</span></p>${hbars(Object.entries(h.parts).map(([k, v]) => [T.scoreParts[k], v, pct(v)]))}`}</section>
+    <section class="card"><h2>${T.gCoach}</h2><ul class="coach">${G.coach(state, g, d).map((x) => `<li>${iconSVG('sparkles')}<span>${esc(say(x))}</span></li>`).join('')}</ul></section></div>`;
+  const pace = `<section class="card"><h2>${T.paceTitle}</h2><p class="muted">${T.paceSub}</p>${hbars([[T.paceNow, ((p.now || 0) * dir) / top, p.now === null ? T.tooEarly : r(p.now)], [T.paceNeed, (p.need * dir) / top, r(p.need), 'plan']])}</section>`;
+  const list = G.road(g, d), val = (x) => (g.type === 'result' ? g.start + (g.target - g.start) * x : Math.round(C.planned(g) * x)), f = (x) => `${num(Math.round(val(x) * 10) / 10)}${unit(g)}`;
+  const road = `<section class="card"><h2>${T.roadTitle}</h2><p class="muted">${T.roadSub}</p><div class="chart" id="c-road"></div>${table([T.month, T.plan, T.you], list.map((x) => [monthName(x.m), esc(f(x.plan)), x.you === null ? '-' : esc(f(x.you))]))}</section>`;
+  return { cards, pace, road };
+}
+function facts(g, d, acts) {
+  const total = C.totalDays(g), gone = Math.max(0, Math.min(1, C.diff(g.from, d) / total)), done = acts.reduce((n, a) => n + C.countDays(a, '0000', d), 0), last = C.lastEntry(g, d);
+  const rows = [[T.dStart, farLabel(g.from)], [T.dEnd, farLabel(g.deadline)], [T.dTime, pct(gone)], [T.totalDone, num(done)], [T.bestStreak, T.daysN(G.bestDayStreak(only(acts)))], [T.focusTotal, T.duration(acts.reduce((n, a) => n + G.minutes(a), 0))]];
+  if (g.type === 'result') rows.push([T.dUpdates, num((g.entries || []).length)], [T.dLast, last ? farLabel(last) : '-']);
+  return `<section class="card"><h2>${T.detailsTitle}</h2><dl class="facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></section>`;
+}
 function goalPage(d) {
   const g = goal(openId());
   if (!g) return `<header class="page"><h1>${T.goalsTitle(C.YEAR)}</h1><a class="btn" href="#goals">${T.back}</a></header>`;
@@ -476,27 +525,34 @@ function goalPage(d) {
     ${st.key !== 'done' ? `<p class="need"><b>${T.fromNow}</b> ${esc(need(g, d))}.</p>` : ''}${forecastLine(g, d)}
     ${G.weekStreak(g, d) ? `<p class="run big-run">${iconSVG('flame')}${T.streakWeeks(G.weekStreak(g, d))}</p>` : ''}</div></section>`;
   const foot = `<div class="row end">${result ? `<button class="btn ghost" data-act="pin" data-id="${g.id}">${iconSVG('pin')}${g.pin ? T.unpin : T.pinIt}</button>` : ''}<button class="btn ghost" data-act="edit" data-id="${g.id}">${T.edit}</button><button class="btn danger" data-act="delete" data-id="${g.id}">${T.delGoal}</button></div>`;
+  const an = C.isOnce(g) ? null : analysis(g, d);
+  const rhythm = `<div class="cols"><section class="card"><h2>${T.weekdayTitle}</h2><p class="muted">${T.weekdaySub}</p><div class="chart" id="c-gweekday"></div></section>
+    <section class="card"><h2>${T.focusWeeks}</h2><p class="muted">${T.focusWeeksSub}</p>${(result ? habits : [g]).some((a) => G.minutes(a)) ? '<div class="chart" id="c-gfocus"></div>' : `<p class="none">${T.noFocus}</p>`}</section></div>`;
   if (!result) {
     return `${top}<div class="tiles">${tile(C.isOnce(g) ? (C.isDoneOn(g, d) ? '1/1' : '0/1') : `${C.doneThisWeek(g, d)}/${g.perWeek}`, C.isOnce(g) ? T.once : T.weekTile)}${tile(num(C.countDays(g, '0000', d)), T.totalDone)}${tile(T.duration(G.minutes(g)), T.focusTotal)}${tile(daysLeft, T.daysLeft)}</div>
     <section class="card"><ul class="tasks">${actionRow(g, d)}</ul></section>
-    ${C.isOnce(g) ? '' : `<div class="cols"><section class="card"><h2>${T.actionWeeks}</h2><p class="muted">${T.weeksSub}</p><div class="chart" id="c-gweeks"></div></section>
-    <section class="card"><h2>${T.daysTitle}</h2><div class="chart" id="c-gdays"></div></section></div>`}${foot}`;
+    ${C.isOnce(g) ? '' : `${an.cards}<section class="card"><h2>${T.chartGoal}</h2><p class="legend"><span><i class="k-line"></i>${T.you}</span><span><i class="k-exp"></i>${T.plan}</span></p><div class="chart" id="c-goal"></div></section>
+    <div class="cols">${an.road}${an.pace}</div><div class="cols"><section class="card"><h2>${T.actionWeeks}</h2><p class="muted">${T.weeksSub}</p><div class="chart" id="c-gweeks"></div></section>
+    <section class="card"><h2>${T.daysTitle}</h2><div class="chart" id="c-gdays"></div></section></div>${rhythm}`}${facts(g, d, [g])}${foot}`;
   }
   const gains = monthGains(g, d), big = (v) => `${num(Math.abs(v) >= 1000 ? Math.round(v) : v)}${g.unit ? `<small>${esc(g.unit)}</small>` : ''}`;
   return `${top}
   <div class="tiles">${tile(big(at), T.nowAt)}${tile(big(st.pct >= 1 ? 0 : Math.abs(g.target - at)), T.leftTo)}${tile(big(g.start + (g.target - g.start) * plan), T.planNow)}${tile(daysLeft, T.daysLeft)}</div>
   <section class="card"><div class="card-top"><div><h2>${T.chartGoal}</h2><p class="muted">${esc(T.chartGoalSub(f(g.target)))}</p></div><p class="legend"><span><i class="k-line"></i>${T.you}</span><span><i class="k-exp"></i>${T.plan}</span></p></div><div class="chart" id="c-goal"></div></section>
+  ${an.cards}
   <div class="cols">
     <section class="card"><h2>${T.updateTitle}</h2><form id="entry"><label class="stack">${T.whereToday}<span class="row"><input inputmode="decimal" autocomplete="off" id="entry-v" value="${esc(entryDraft)}" placeholder="${num(at)}"><button class="btn">${T.save}</button></span></label></form>
       <div class="quick"><span class="s">${T.quickAdd}</span>${G.quickSteps(g).map((x) => `<button class="chip-btn" data-act="quick" data-id="${g.id}" data-v="${x}">${x > 0 ? '+' : ''}${num(x)}${esc(unit(g))}</button>`).join('')}</div>
       <h3>${T.milestones}</h3><ul class="miles">${G.milestones(g, d).map((m) => `<li class="${m.date ? 'on' : ''}"><b>${pct(m.pct)}</b><span>${m.date ? T.reachedOn(dayLabel(m.date)) : ''}</span></li>`).join('')}</ul>${g.reward ? `<p class="gift">${iconSVG('gift')}${esc(T.reward(g.reward))}</p>` : ''}</section>
     <section class="card"><h2>${T.actions}</h2>${kids.length ? `<ul class="tasks">${kids.map((a) => actionRow(a, d)).join('')}</ul>` : `<p class="muted">${T.noActions}</p>`}<button class="link" data-act="new" data-type="action" data-parent="${g.id}">+ ${T.addAction}</button></section>
   </div>
+  <div class="cols">${an.road}${an.pace}</div>
+  ${habits.length ? `<section class="card"><h2>${T.eachAction}</h2><p class="muted">${T.eachActionSub}</p>${hbars(habits.map((a) => { const n = C.countDays(a, '0000', d), all = C.planned(a); return [esc(a.title), n / all, T.ofActions(n, all)]; }))}</section>` : ''}
   ${habits.length ? `<div class="cols"><section class="card"><h2>${T.actionsWeeks}</h2><p class="muted">${T.weeksSub}</p><div class="chart" id="c-gweeks"></div></section>
-    <section class="card"><h2>${T.daysTitle}</h2><p class="muted">${T.daysSub}</p><div class="chart" id="c-gdays"></div>${scale}</section></div>` : ''}
+    <section class="card"><h2>${T.daysTitle}</h2><p class="muted">${T.daysSub}</p><div class="chart" id="c-gdays"></div>${scale}</section></div>${rhythm}` : `<section class="card"><h2>${T.actionsWeeks}</h2><p class="muted">${T.noHabits}</p><button class="link" data-act="new" data-type="action" data-parent="${g.id}">+ ${T.addAction}</button></section>`}
   ${entries.length ? `<div class="cols"><section class="card"><h2>${T.monthsTitle}</h2><p class="muted">${T.monthsSub}</p><div class="chart" id="c-gmonths"></div>${table([T.month, T.gainCol], gains.filter((x) => x.gain !== null).map((x) => [monthName(x.m), `${x.gain > 0 ? '+' : ''}${f(x.gain)}`]))}</section>
     <section class="card"><h2>${T.history}</h2><ul class="hist">${entries.slice(0, 8).map((e) => entryRow(g, e)).join('')}</ul>${entries.length > 8 ? `<details><summary>${T.numbers}</summary><ul class="hist">${entries.slice(8, 60).map((e) => entryRow(g, e)).join('')}</ul></details>` : ''}</section></div>` : ''}
-  ${foot}`;
+  ${facts(g, d, habits)}${foot}`;
 }
 const entryRow = (g, e) => `<li><span>${dayLabel(e.d)}</span><b>${num(e.v)}${esc(unit(g))}</b><button class="link" data-act="del-entry" data-id="${g.id}" data-d="${e.d}">${T.del}</button></li>`;
 
@@ -506,6 +562,14 @@ function goalCharts(d) {
   const acts = (g.type === 'result' ? C.childrenOf(state, g.id) : [g]).filter((a) => a.perWeek), s = only(acts);
   const from = acts.reduce((a, x) => C.minDate(a, x.from), d);
   if (g.type === 'result') goalChart(g, d);
+  else if ($('#c-goal')) { const all = C.planned(g); lineChart($('#c-goal'), { from: g.from, to: g.deadline, y0: 0, y1: all, pts: curve(g, d).map(([x]) => [x, Math.min(all, C.countDays(g, '0000', x))]), exp: [[g.from, 0], [g.deadline, all]], now: d, fmt: (v) => num(Math.round(v)), T, label: g.title }); }
+  if ($('#c-road')) barChart($('#c-road'), { bars: G.road(g, d).map((x) => ({ label: monthName(x.m), done: x.you || 0, plan: x.plan || 0.001, size: x.plan, now: x.now, text: pct(x.plan), tip: `<b>${monthName(x.m)}</b><span>${T.plan}: ${pct(x.plan)}</span>${x.you === null ? '' : `<span>${T.you}: ${pct(x.you)}</span>`}` })), label: T.roadTitle, height: 240 });
+  if ($('#c-gweekday')) weekdayChart($('#c-gweekday'), s);
+  if ($('#c-gfocus')) {
+    const mins = (a, b) => acts.reduce((n, x) => n + Object.entries(x.mins || {}).reduce((m, [k, v]) => m + (k >= a && k <= b ? v : 0), 0), 0);
+    const bars = weekBars(d, from, (a, b) => ({ done: mins(a, b), plan: 1 })), max = Math.max(...bars.map((b) => b.done)) || 1;
+    barChart($('#c-gfocus'), { bars: bars.map((b) => ({ ...b, plan: b.tip ? max : 0, text: b.done || '', tip: b.tip && `<b>${T.duration(b.done)}</b><span>${b.label}</span>` })), label: T.focusWeeks });
+  }
   if ($('#c-gweeks')) barChart($('#c-gweeks'), { bars: weekBars(d, from, (w) => C.weekWork(s, w)), label: T.actionsWeeks });
   if ($('#c-gdays')) dayGrid($('#c-gdays'), { months: gridMonths(), start: from, now: d, count: (x) => C.actionsOn(s, x) * (acts.length === 1 ? 3 : 1), tipText: (n) => T.actionsN(acts.length === 1 ? n / 3 : n), label: T.daysTitle, T });
   if ($('#c-gmonths')) {
@@ -529,6 +593,7 @@ const focusLeft = () => (focus.end ? Math.max(0, focus.end - Date.now()) : focus
 const clockText = (t) => { const x = Math.ceil(t / 1000); return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`; };
 function keepFocus(f) {
   focus = f;
+  setTimeout(planNative);
   if (f) localStorage.setItem(FOCUS, JSON.stringify(f)); else localStorage.removeItem(FOCUS);
   focusTick();
 }
@@ -623,8 +688,8 @@ function drawSheet() {
   dlg.innerHTML = formSheet(sheet);
   sayNumbers();
 }
-function weekdayChart() {
-  const el = $('#c-weekday'), n = G.byWeekday(state), max = Math.max(...n);
+function weekdayChart(el = $('#c-weekday'), s = state) {
+  const n = G.byWeekday(s), max = Math.max(1, ...n);
   if (el) barChart(el, { bars: n.map((v, i) => ({ label: T.week[i], done: v, plan: max, text: v, now: v === max, tip: `<b>${T.weekdayBest(T.week[i], v)}</b>` })), label: T.weekdayTitle, height: 200, every: 1 });
 }
 function goalChart(g, d) {
@@ -753,6 +818,7 @@ const acts = {
   },
   copy: async () => { try { await navigator.clipboard.writeText(code); toast(T.tCopied); } catch { getSelection().selectAllChildren($('#code')); toast(T.tCopyHand); } },
   export: () => {
+    if (native) { native.save(`trackili-${today()}.json`, JSON.stringify(state, null, 1)); return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }));
     a.download = `trackili-${today()}.json`;
@@ -762,6 +828,7 @@ const acts = {
   install: async () => { installEvt?.prompt(); await installEvt?.userChoice; installEvt = null; render(); },
   'push-on': pushOn,
   'push-off': async () => {
+    if (native) { localStorage.removeItem(PUSH); planNative(); render(); toast(T.tNotifOff); return; }
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     if (sub) { await api('push', { method: 'POST', body: JSON.stringify({ action: 'unsubscribe', sub }) }).catch(() => {}); await sub.unsubscribe(); }
     localStorage.removeItem(PUSH);
@@ -769,6 +836,7 @@ const acts = {
     toast(T.tNotifOff);
   },
   'push-test': async () => {
+    if (native) { const m = C.morningMessage(state, today()); native.show(m.title, m.body); toast(T.tSent); return; }
     try {
       await sync();
       const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
@@ -780,6 +848,14 @@ const acts = {
 
 const keyBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
 async function pushOn() {
+  if (native) {
+    const ok = await new Promise((done) => { window.onAppPermission = done; native.ask(); });
+    if (!ok) { toast(T.tBlockedApp); return; }
+    localStorage.setItem(PUSH, '1');
+    planNative(); render();
+    toast(T.tEvery(`${String(state.settings.hour).padStart(2, '0')}:00`));
+    return;
+  }
   if (!('PushManager' in window) || !('Notification' in window)) { toast(T.tNoPush); return; }
   if ((await Notification.requestPermission()) !== 'granted') { toast(T.tBlocked); return; }
   try {
@@ -799,6 +875,7 @@ async function pushOn() {
 }
 const sendSub = (sub) => api('push', { method: 'POST', body: JSON.stringify({ action: 'subscribe', sub, offset: offset(), hour: state.settings.hour }) });
 async function refreshSub() {
+  if (native) return;
   if (localStorage.getItem(PUSH) !== '1' || !('serviceWorker' in navigator)) return;
   const sub = await (await navigator.serviceWorker.ready).pushManager?.getSubscription();
   if (sub) await sendSub(sub).catch(() => {});
@@ -915,4 +992,9 @@ sync();
 refreshSub();
 import('./scene.js').then((m) => { scene = m.initScene($('#scene')); render(); })
   .catch((e) => { console.warn('3D ma khdamch', e); $('.hero-3d').innerHTML = markSVG(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+if (native) {
+  // Bouton "retour" dyal téléphone: lwel kaysedd l fenêtre li me7loula
+  window.appBack = () => { const d = $('#dlg'); if (!d.open) return false; d.close(); return true; };
+  planNative();
+  native.ready();
+} else if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

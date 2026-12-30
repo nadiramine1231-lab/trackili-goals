@@ -42,6 +42,7 @@ jobs:
 
       - name: Build and verify
         run: |
+          node scripts/bundle.mjs
           gradle -p android :app:assembleRelease --no-daemon -q
           cp android/app/build/outputs/apk/release/app-release.apk trackili.apk
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -73,7 +74,7 @@ jobs:
           name: emulator
           if-no-files-found: ignore
           path: |
-            screen.png
+            *.png
             logcat.txt
 
       # Release ghir ila versionName jdida

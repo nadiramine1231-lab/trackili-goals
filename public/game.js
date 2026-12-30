@@ -105,3 +105,47 @@ export function quickSteps(g) {
   const nice = (x) => { const p = 10 ** Math.floor(Math.log10(x)); return [1, 2, 5, 10].find((k) => k * p >= x * 0.99) * p; };
   return (r <= 20 ? [0.5, 1] : r < 100 ? [1, 5] : [nice(r / 100), nice(r / 20)]).map((x) => x * sign);
 }
+
+/* ---------- T7lil dyal goal wa7ed ---------- */
+const kids = (s, g) => (g.type === 'result' ? C.childrenOf(s, g.id) : [g]).filter((a) => a.perWeek);
+// Sor3a f simana: ch7al kat9dem (akhir 28 yom) w ch7al khass. null ila mazal bekri 3la l7kem.
+export function pace(g, d) {
+  const from = C.maxDate(g.from, C.addDays(d, -28)), days = C.diff(from, d);
+  const at = (x) => (g.type === 'result' ? (x <= g.from ? g.start : C.valueAt(g, x)) : C.countDays(g, '0000', x));
+  return { need: C.progressAt(g, d) >= 1 ? 0 : C.neededPerWeek(g, d), now: days < 7 ? null : (at(d) - at(from)) / (days / 7) };
+}
+// Tri9 chher b chher: fin khassek tkoun f akhir kola chher, w fin kenti.
+export function road(g, d) {
+  const out = [];
+  for (let m = g.from.slice(0, 7); m <= g.deadline.slice(0, 7) && out.length < 24; m = C.addDays(`${m}-01`, 32).slice(0, 7)) {
+    const end = C.minDate(g.deadline, C.addDays(`${C.addDays(`${m}-01`, 32).slice(0, 7)}-01`, -1));
+    out.push({ m, end, plan: C.expectedAt(g, end), you: `${m}-01` > d ? null : C.progressAt(g, C.minDate(end, d)), now: m === d.slice(0, 7) });
+  }
+  return out;
+}
+// Score 0..100: moyenne dyal 3 7wayej li n9dro n7sbou. null ila goal jdid.
+export function health(s, g, d) {
+  const parts = {}, plan = C.expectedAt(g, C.refDate(g, d)), age = C.diff(g.from, d);
+  if (age >= 7 && plan > 0) parts.plan = Math.min(1, C.progressAt(g, d) / plan);
+  const w = lastWeeks({ goals: kids(s, g), reviews: [] }, d), all = w.reduce((n, x) => n + x.plan, 0);
+  if (all) parts.actions = w.reduce((n, x) => n + x.done, 0) / all;
+  if (g.type === 'result' && age >= 8) parts.update = Math.max(0, Math.min(1, 1 - (C.diff(C.lastEntry(g, d) || g.from, d) - 8) / 22));
+  const v = C.progressAt(g, d) >= 1 ? [1] : Object.values(parts);
+  return { parts, score: v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100) : null };
+}
+// Chno ydir daba, mn l mohim l li 9el. Kola wa7da: [smiya f i18n, ...valeurs]
+export function coach(s, g, d) {
+  if (C.progressAt(g, d) >= 1) return [['cDone']];
+  if (d > g.deadline) return [['cPast']];
+  const out = [], acts = kids(s, g), p = pace(g, d);
+  if (g.type === 'result' && !C.childrenOf(s, g.id).length) out.push(['cNoAction']);
+  const since = g.type === 'result' ? C.diff(C.lastEntry(g, d) || g.from, d) : 0;
+  if (since > 8) out.push(['cUpdate', since]);
+  const behind = C.status(g, d).key.includes('late'), dir = g.type === 'result' ? Math.sign(g.target - g.start) : 1;
+  if (behind && p.now !== null) out.push(p.now * dir <= 0 ? ['cStill', p.need] : ['cFaster', p.now, p.need]);
+  const weak = lastWeeks({ goals: acts, reviews: [] }, d).filter((x) => x.pct < 0.6).pop();
+  if (weak) out.push(['cWeak', weak.g.title, weak.done, weak.plan]);
+  const left = acts.map((a) => ({ a, n: C.activeOn(a, d) ? a.perWeek - C.doneThisWeek(a, d) : 0 })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n)[0];
+  if (left) out.push(['cWeek', left.a.title, left.n]);
+  return (out.length ? out : [['cGood']]).slice(0, 3);
+}

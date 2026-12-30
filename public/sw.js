@@ -1,6 +1,6 @@
 // Service worker: l'app khdama offline + notifications.
-const CACHE = 'trackili-v9';
-const SHELL = ['/', '/style.css', '/app.js', '/core.js', '/game.js', '/i18n.js', '/charts.js', '/logo.js', '/icons.js', '/scene.js', '/vendor/three.module.min.js', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'trackili-v10';
+const SHELL = ['/', '/style.css', '/fonts/archivo-latin.woff2', '/app.js', '/core.js', '/game.js', '/i18n.js', '/charts.js', '/logo.js', '/icons.js', '/scene.js', '/vendor/three.module.min.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -18,8 +18,6 @@ self.addEventListener('fetch', (e) => {
   if (url.origin === location.origin) {
     // Dima version jdida ila kayn internet
     e.respondWith(fetch(request).then((r) => keep(request, r)).catch(async () => (await caches.match(request, { ignoreSearch: true })) || caches.match('/')));
-  } else if (['fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)) {
-    e.respondWith(caches.match(request).then((r) => r || fetch(request).then((x) => keep(request, x))));
   }
 });
 

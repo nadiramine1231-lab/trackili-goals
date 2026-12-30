@@ -35,7 +35,7 @@ Kola push, `.github/workflows/ci.yml` kay-testi l'app bo7do. Netlify hiya li kat
 - **iPhone:** Safari > Share > **Add to Home Screen**.
 - F l'app: **Settings** > **Turn on notifications** > **Test it now**.
 
-L'APK kay7ell l'site f plein écran: kola update f l'site kayban bla APK jdid. APK jdid khassou ghir ila tbeddel chi 7aja f `android/`: zid `versionCode` w `versionName` f `android/app/build.gradle`. Bla secrets `ANDROID_KEYSTORE` (base64) w `ANDROID_KEYSTORE_PASSWORD`, kola version katkhrej b clé jdida: khass t7eyyed l'app l9dima, w tzid SHA-256 li f Release l `public/.well-known/assetlinks.json`.
+L'app Android (`android/`) fiha les fichiers dyal `public/` dakhel l'APK, w katkhdem bla navigateur: ghir `/api/` li kaymchi l internet, w notifications kaydirhom téléphone. Mlli l'site kaytbeddel, l'app katnezzel les fichiers jdad bo7dha (`/bundle.json`, SHA-256) w kaykhdmou f l'ouverture jaya. APK jdid khassou ghir ila tbeddel code Java: zid `versionCode` w `versionName` f `android/app/build.gradle`. Bla secrets `ANDROID_KEYSTORE` (base64) w `ANDROID_KEYSTORE_PASSWORD`, kola version katkhrej b clé jdida w khass t7eyyed l'app l9dima lwel.
 
 ## Fichiers
 
