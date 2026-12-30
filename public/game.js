@@ -40,7 +40,7 @@ export const milestones = (g, d) => [1, 2, 3, 4].map((q) => ({
 }));
 
 function perfectWeeks(s, d) {
-  const acts = actions(s).filter((g) => g.perWeek);
+  const acts = actions(s).filter(C.isWeekly);
   if (!acts.length) return 0;
   let n = 0;
   for (let w = C.weekStart(acts.reduce((a, g) => C.minDate(a, g.from), d)); w <= d; w = C.addDays(w, 7)) if (C.weekWork(s, w)?.pct >= 1) n++;
@@ -78,7 +78,7 @@ export function forecast(g, d) {
 // Ch7al dert mn li khassek f 4 simanat li fatou, l kola action
 export function lastWeeks(s, d) {
   const cur = C.weekStart(d);
-  return actions(s).filter((g) => g.perWeek).map((g) => {
+  return actions(s).filter(C.isWeekly).map((g) => {
     let done = 0, plan = 0;
     for (let i = 1; i <= 4; i++) {
       const w = C.addDays(cur, -7 * i);
@@ -107,7 +107,7 @@ export function quickSteps(g) {
 }
 
 /* ---------- T7lil dyal goal wa7ed ---------- */
-const kids = (s, g) => (g.type === 'result' ? C.childrenOf(s, g.id) : [g]).filter((a) => a.perWeek);
+const kids = (s, g) => (g.type === 'result' ? C.childrenOf(s, g.id) : [g]).filter(C.isWeekly);
 // Sor3a f simana: ch7al kat9dem (akhir 28 yom) w ch7al khass. null ila mazal bekri 3la l7kem.
 export function pace(g, d) {
   const from = C.maxDate(g.from, C.addDays(d, -28)), days = C.diff(from, d);

@@ -4,12 +4,14 @@ import * as C from '../../public/core.js';
 
 const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 
-function summary(state, d) {
+// Goals privés: la smiya, la data, la 7ta l pourcentage dyalhom ma kaykherjou mn hna. Ghir ch7al.
+function summary(all, d) {
+  const state = C.publicOnly(all), hidden = C.live(all).filter((g) => g.type === 'result' && g.priv).length;
   const goals = C.topGoals(state), st = C.overall(state, d), monday = C.weekStart(d);
   const done = C.live(state).filter((g) => g.type === 'action').reduce((n, g) => n + C.doneThisWeek(g, d), 0);
-  const u = Math.max(0, ...state.goals.map((g) => Number(g.u) || 0), ...state.reviews.map((r) => Number(r.u) || 0));
+  const u = Math.max(0, ...all.goals.map((g) => Number(g.u) || 0), ...all.reviews.map((r) => Number(r.u) || 0));
   return {
-    st, streak: C.dayStreak(state, d), done, seen: u || null, active: u >= Date.parse(monday),
+    hidden, st, streak: C.dayStreak(state, d), done, seen: u || null, active: u >= Date.parse(monday),
     goals: goals.map((g) => ({ title: text(g.title, 120), icon: text(g.icon, 30), area: text(g.area, 20), st: C.status(g, d) })),
   };
 }

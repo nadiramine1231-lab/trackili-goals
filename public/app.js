@@ -53,6 +53,9 @@ function save() {
 }
 const goal = (id) => state.goals.find((g) => g.id === id && !g.del);
 const touch = (g) => { g.u = Date.now(); };
+const shownName = (id) => { const g = goal(id); return g && !C.isPrivate(state, g) ? g.title : ''; }; // f notifications
+const soon = (g) => C.upcoming(state, g, today());
+const startOf = (g) => C.maxDate(g.from, goal(g.parent)?.from || g.from);
 
 async function api(path, opts = {}) {
   const r = await fetch(`/api/${path}`, { ...opts, headers: { 'content-type': 'application/json', 'x-trackili-code': code } });
@@ -64,18 +67,18 @@ const noteId = (id) => 100 + [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0))
 // Notifications dyal l'app Android: messages dyal 30 yom li jayin + l akhir dyal focus
 function planNative() {
   if (!native) return;
-  const list = [], now = Date.now(), at = (d, h, m = 0) => new Date(`${d}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`).getTime();
+  const list = [], now = Date.now(), at = (d, h, m = 0) => new Date(`${d}T00:00:00`).setHours(h, m); // h y9der yfout 24
   if (localStorage.getItem(PUSH) === '1') {
     for (let i = 0; i < 30; i++) {
       const d = C.addDays(today(), i), sunday = C.sundayMessage(state, d);
       list.push({ id: 1, at: at(d, state.settings.hour), ...C.morningMessage(state, d), place: '#dashboard' });
       if (sunday) list.push({ id: 2, at: at(d, 19), title: sunday.title, body: sunday.body, place: '#sunday' });
     }
-    for (let i = 0; i < 7; i++) {
+    for (let i = -1; i < 7; i++) {
       const d = C.addDays(today(), i);
       for (const x of C.remindersOn(state, d)) { const m = C.reminderMessage(state, x); list.push({ id: noteId(x.g.id), at: at(d, Math.floor(x.at / 60), x.at % 60), title: m.title, body: m.body, place: '#day' }); }
     }
-    if (focus?.end) list.push({ id: 3, at: focus.end, title: T.focusDone, body: goal(focus.id)?.title || '', place: `#goal/${focus.id}` });
+    if (focus?.end) list.push({ id: 3, at: focus.end, title: T.focusDone, body: shownName(focus.id), place: `#goal/${focus.id}` });
   }
   native.plan(JSON.stringify(list.filter((x) => x.at > now)));
 }
@@ -136,6 +139,39 @@ function toast(t) {
   toast.t = setTimeout(() => el.classList.remove('on'), 2800);
 }
 
+// Mse7 b "Undo" 10 tawani: `old` = copies dyal li tbeddel
+function offerUndo(old, back) {
+  const el = $('#undo');
+  const hide = () => { el.classList.remove('on'); el.innerHTML = ''; offerUndo.go = null; };
+  clearTimeout(offerUndo.t);
+  el.innerHTML = `<span>${T.tDeleted}</span><button data-act="undo">${T.undo}</button>`;
+  raise(el);
+  el.classList.add('on');
+  offerUndo.go = () => {
+    hide();
+    for (const g of old) { const i = state.goals.findIndex((x) => x.id === g.id), next = { ...g, u: Date.now() }; if (i < 0) state.goals.push(next); else state.goals[i] = next; }
+    location.hash = back;
+    won = null;
+    save();
+    toast(T.tUndone);
+  };
+  offerUndo.t = setTimeout(hide, 10000);
+}
+function removeGoal(g, withKids) {
+  const kids = g.type === 'result' ? C.childrenOf(state, g.id) : [], old = structuredClone([g, ...kids]), at = Date.now();
+  const kill = (x) => Object.assign(x, { del: true, entries: [], days: {}, mins: {}, why: '', reward: '', pin: false, ess: false, u: at });
+  for (const k of kids) {
+    if (withKids) kill(k);
+    else { Object.assign(k, { parent: null, u: at }); if (g.priv) k.priv = true; } // l privé kayb9a privé
+  }
+  kill(g);
+  const back = `goal/${g.id}`;
+  location.hash = g.type === 'action' && goal(g.parent) ? `goal/${g.parent}` : 'goals';
+  won = null; // lmsi7 ma kaya3tich badge
+  save();
+  offerUndo(old, back);
+}
+
 /* ---------- Morceaux ---------- */
 const chip = (st) => `<span class="chip ${st.key}">${C.statusText(st, T)}</span>`;
 const trace = (p, e, key = '') => `<div class="trace ${key}" style="--p:${p};--e:${e}" role="img" aria-label="${pct(p)}. ${T.plan}: ${pct(e)}"><i class="node"></i><span class="rail"><span class="fill"></span><span class="exp"></span></span><svg class="arrow" viewBox="0 0 22 22"><path d="M3 19 18 4M7 4h11v11"/></svg></div>`;
@@ -147,21 +183,26 @@ function resultLine(g, d) {
 // "Tla, Jem3a · 18:00" bach tban f kola blassa
 const wdShort = (g) => [...g.wd].sort((a, b) => (a + 6) % 7 - (b + 6) % 7).map((w) => T.week[(w + 6) % 7]).join(', ');
 const span = (at, dur) => (dur ? T.fromTo(C.hhmm(at), C.hhmm(at + dur)) : C.hhmm(at));
-const whenLine = (g) => [C.fixedDays(g) ? wdShort(g) : '', C.toMin(g.time) === null ? '' : span(C.toMin(g.time), g.dur)].filter(Boolean).map((x) => ` · ${x}`).join('');
+const relText = (n) => (n ? T.afterWake(T.lasts(n)) : T.atWake);
+const whenLine = (g) => [C.fixedDays(g) ? wdShort(g) : '', g.rel !== undefined ? relText(g.rel) : C.toMin(g.time) === null ? '' : span(C.toMin(g.time), g.dur)].filter(Boolean).map((x) => ` · ${x}`).join('');
 function actionLine(g, d) {
+  if (soon(g)) return T.startsOn(farLabel(startOf(g))) + whenLine(g);
+  if (C.isMonthly(g)) return `${C.isDoneOn(g, d) ? `${T.doneMonth} · ` : ''}${T.monthOn(g.dom)}${whenLine(g)}`;
   if (C.isOnce(g)) return C.isDoneOn(g, d) ? T.doneOnce : T.onceBefore(dayLabel(g.deadline)) + whenLine(g);
   return `<b>${C.doneThisWeek(g, d)}</b> / ${g.perWeek} ${T.thisWeek}${whenLine(g)}`;
 }
 
 function actionRow(g, d) {
-  const on = C.isDoneOn(g, d);
+  const on = C.isDoneOn(g, d), wait = soon(g);
   return `<li class="task ${on ? 'on' : ''}">
-    <button class="tick" data-act="tick" data-id="${g.id}" data-d="${d}" aria-pressed="${on}" aria-label="${esc(g.title)}"><i></i></button>
-    <button class="task-body" data-act="open" data-id="${g.id}"><span class="t">${esc(g.title)}</span><span class="s">${actionLine(g, d)}${G.weekStreak(g, d) > 1 ? `<em class="run">${iconSVG('flame')}${G.weekStreak(g, d)}</em>` : ''}</span></button>
-    ${on ? '' : `<button class="play" data-act="focus-new" data-id="${g.id}" aria-label="${esc(T.focusOn(g.title))}">${iconSVG('timer')}</button>`}
+    <button class="tick" data-act="tick" data-id="${g.id}" data-d="${d}" aria-pressed="${on}" aria-label="${esc(g.title)}" ${wait ? 'disabled' : ''}><i></i></button>
+    <button class="task-body" data-act="open" data-id="${g.id}"><span class="t">${esc(g.title)}${g.ess ? essMark() : ''}</span><span class="s">${actionLine(g, d)}${G.weekStreak(g, d) > 1 ? `<em class="run">${iconSVG('flame')}${G.weekStreak(g, d)}</em>` : ''}</span></button>
+    ${on || wait ? '' : `<button class="play" data-act="focus-new" data-id="${g.id}" aria-label="${esc(T.focusOn(g.title))}">${iconSVG('timer')}</button>`}
   </li>`;
 }
 
+const essMark = () => `<i class="ess" title="${T.essential}">${iconSVG('star')}</i>`;
+const lockMark = (g) => (g.priv ? `<i class="ess lock" title="${T.privTitle}">${iconSVG('lock')}</i>` : '');
 const tint = (g) => `style="--c:${G.colorOf(g?.type === 'action' ? goal(g.parent) : g)}"`;
 const goalIcon = (g) => (g.type === 'result' ? `<i class="g-ic" ${tint(g)}>${iconSVG(g.icon)}</i>` : '');
 // Progression (0..1) nhar b nhar, ghir fin kayn tbdil
@@ -175,13 +216,15 @@ const scoreTag = (g, d) => { const { score } = G.health(state, g, d); return sco
 const goalHead = (g, d) => {
   const st = C.status(g, d);
   return `<button class="goal-head" ${tint(g)} data-act="open" data-id="${g.id}">
-      <span class="g-title">${goalIcon(g)}<span>${esc(g.title)}${g.pin ? `<small class="main-tag">${iconSVG('pin')}${T.mainGoal}</small>` : ''}</span></span><span class="g-pct">${pct(st.pct)}</span>
+      <span class="g-title">${goalIcon(g)}<span>${esc(g.title)}${lockMark(g)}${g.pin ? `<small class="main-tag">${iconSVG('pin')}${T.mainGoal}</small>` : ''}</span></span><span class="g-pct">${pct(st.pct)}</span>
       ${trace(st.pct, st.exp, st.key)}
       <span class="g-sub">${g.type === 'result' ? resultLine(g, d) : actionLine(g, d)}</span>${chip(st)}
       ${C.isOnce(g) ? '' : `${sparkOf(g, d)}<span class="g-facts"><span>${T.daysLeftN(Math.max(0, C.diff(d, g.deadline)))}</span>${scoreTag(g, d)}<span class="g-more">${T.seeCharts}</span></span>`}
     </button>`;
 };
 
+// Goals li mazal ma bdaw: smiya w nhar lbedya safi
+const soonCard = (list, d) => (list.length ? `<section class="card soon"><h2>${T.upcomingTitle}</h2><p class="muted">${T.upcomingSub}</p><ul>${list.map((g) => `<li ${tint(g)}><button data-act="open" data-id="${g.id}">${goalIcon(g) || `<i class="g-ic">${iconSVG('check')}</i>`}<span class="t">${esc(g.title)}${lockMark(g)}</span><span class="s">${T.startsOn(farLabel(g.from))} · ${T.inDays(C.diff(d, g.from))}</span></button></li>`).join('')}</ul></section>` : '');
 function goalCard(g, d) {
   const kids = C.childrenOf(state, g.id);
   return `<article class="card goal">${goalHead(g, d)}
@@ -191,28 +234,33 @@ function goalCard(g, d) {
 }
 
 /* ---------- Nhari (lfo9 dyal Dashboard) ---------- */
+const clashLine = (c) => `<p class="clash">${iconSVG('clock')}<span>${esc(T.clash(c.rel.title, c.fixed.title, C.hhmm(c.at)))}</span></p>`;
 const pushReady = () => localStorage.getItem(PUSH) === '1' && (native ? native.allowed() : 'Notification' in window && Notification.permission === 'granted');
 function dayView(d) {
-  const acts = C.live(state).filter((g) => g.type === 'action');
+  const acts = C.live(state).filter((g) => g.type === 'action' && !C.upcoming(state, g, d)), min = C.minDayOn(state, d);
   if (!acts.length) return '';
-  const now = minNow(), { timed, any, passed } = C.myDay(state, d, now);
+  const now = minNow(), wake = C.wakeAt(state, d), clash = C.clashes(state, d, 1), { timed, any, passed } = C.myDay(state, d, now);
   const row = ({ g, at, state: st = '', done }) => {
     const r = goal(g.parent), tag = st === 'now' ? T.nowTag : st === 'next' ? T.nextTag(T.lasts(at - now)) : st === 'past' ? T.pastTag : '';
     return `<li class="slot ${st} ${done ? 'on' : ''}" ${tint(g)}>
       <span class="at">${at === null ? '' : C.hhmm(at)}</span>
       <button class="tick" data-act="tick" data-id="${g.id}" data-d="${d}" aria-pressed="${done}" aria-label="${esc(g.title)}"><i></i></button>
-      <button class="task-body" data-act="open" data-id="${g.id}">${tag ? `<em class="tag">${tag}</em>` : ''}<span class="t">${esc(g.title)}</span><span class="s">${[at !== null && g.dur ? T.untilT(C.hhmm(at + g.dur)) : '', r ? esc(r.title) : ''].filter(Boolean).join(' · ')}</span></button>
+      <button class="task-body" data-act="open" data-id="${g.id}">${tag ? `<em class="tag">${tag}</em>` : ''}<span class="t">${esc(g.title)}${g.ess ? essMark() : ''}</span><span class="s">${[at !== null && g.dur ? T.untilT(C.hhmm(at + g.dur)) : '', r ? esc(r.title) : ''].filter(Boolean).join(' · ')}</span></button>
       ${done ? '' : `<button class="play" data-act="focus-new" data-id="${g.id}" aria-label="${esc(T.focusOn(g.title))}">${iconSVG('timer')}</button>`}</li>`;
   };
   const mark = `<li class="now-row"><span>${C.hhmm(now)}</span><i></i></li>`, rows = timed.map(row);
   rows.splice(passed, 0, mark);
   const off = timed.some((x) => x.g.remind !== false) && !pushReady();
   return `<section class="card day"><div class="between"><h2>${T.myDay}</h2><span class="muted">${T.week[(C.weekday(d) + 6) % 7]} ${dayLabel(d)}</span></div>
+    ${wake === null ? '' : `<p class="wake-line"><span>${T.wakeUp} <b>${C.hhmm(wake)}</b></span><span>${T.bed} <b>${C.hhmm(C.bedAt(state, d))}</b></span></p>`}
+    ${min ? `<p class="min-note">${T.minOn}</p>` : ''}
+    ${clash.map(clashLine).join('')}
     ${timed.length ? `<ul class="line">${rows.join('')}</ul>` : ''}
     ${any.length ? `${timed.length ? `<h3>${T.anyTime}</h3>` : ''}<ul class="line any">${any.map(row).join('')}</ul>` : ''}
-    ${!timed.length && any.length ? `<p class="muted s">${T.addTimes}</p>` : ''}
+    ${!timed.length && any.length && !min ? `<p class="muted s">${T.addTimes}</p>` : ''}
     ${!timed.length && !any.length ? `<p class="muted">${T.todayDone}</p>` : ''}
-    ${off ? `<p class="remind-off">${T.remindOff} <button class="link" data-act="push-on">${T.turnOn}</button></p>` : ''}</section>`;
+    ${off ? `<p class="remind-off">${T.remindOff} <button class="link" data-act="push-on">${T.turnOn}</button></p>` : ''}
+    <div class="row min-row"><button class="btn ghost" data-act="min-day">${min ? T.minAll : T.minBtn}</button>${C.essentials(state).length ? `<button class="link" data-act="ess-open">${T.essEdit}</button>` : ''}</div></section>`;
 }
 // Kaytjedded kola d9i9a, bla ma ydi3 l focus dyal clavier
 function drawDay() {
@@ -233,6 +281,10 @@ function heroText(d) {
       <p class="lead">${T.startLead}</p>
       <button class="btn" data-act="new" data-type="result">${T.firstGoal}</button>`;
   }
+  if (!C.startedGoals(state, d).length) {
+    const g = C.soonGoals(state, d)[0];
+    return `<p class="count">${count}</p><h1>${T.soonHero(farLabel(g.from))}</h1><p class="lead">${esc(g.title)}</p>`;
+  }
   const o = C.overall(state, d);
   const say = { done: T.sayDone, ahead: T.sayAhead(pct(o.plan)), ok: T.sayOk, late: T.sayLate(pct(o.plan)) }[o.key];
   return `<p class="count">${count}</p><p class="big ${o.key}" aria-label="${pct(o.pct)}"><span id="big">${Math.round(o.pct * 100)}</span><sup>%</sup></p>
@@ -251,7 +303,7 @@ function weekBars(d, from, work) {
   });
 }
 const firstDay = () => C.live(state).reduce((a, g) => C.minDate(a, g.from), C.YEAR_START);
-const dashWeeks = (d) => weekBars(d, C.live(state).filter((g) => g.type === 'action' && g.perWeek).reduce((a, g) => C.minDate(a, g.from), d), (w) => C.weekWork(state, w));
+const dashWeeks = (d) => weekBars(d, C.live(state).filter(C.isWeekly).reduce((a, g) => C.minDate(a, g.from), d), (w) => C.weekWork(state, w));
 function gridMonths() {
   const out = [];
   for (let m = firstDay().slice(0, 7); m <= `${C.YEAR}-12`; m = C.addDays(`${m}-01`, 32).slice(0, 7)) out.push(m);
@@ -264,7 +316,7 @@ const plans = () => `<div class="ideas">${T.ideas.map((e, i) => `<button data-ac
 
 // Haja we7da: chno ahemm haja tdirha daba
 function coach(d, todo) {
-  const left = todo.filter((g) => !C.isDoneOn(g, d)), res = C.live(state).filter((g) => g.type === 'result' && C.status(g, d).key !== 'done');
+  const left = todo.filter((g) => !C.isDoneOn(g, d)), res = C.live(state).filter((g) => g.type === 'result' && !['done', 'soon'].includes(C.status(g, d).key));
   const empty = res.find((g) => !C.childrenOf(state, g.id).length);
   const late = res.map((g) => ({ g, st: C.status(g, d) })).filter((x) => x.st.key.includes('late')).sort((a, b) => a.st.days - b.st.days).map((x) => ({ g: x.g, a: left.find((l) => l.parent === x.g.id) })).find((x) => x.a);
   const go = (a) => `<button class="btn" data-act="focus-new" data-id="${a.id}">${iconSVG('timer')}${T.focus}</button><button class="btn ghost" data-act="tick" data-id="${a.id}" data-d="${d}">${T.markDone}</button>`;
@@ -282,7 +334,7 @@ function dashboard(d) {
     return `<section class="block"><h2>${T.ideasTitle}</h2><p class="muted">${T.ideasSub}</p>
       ${plans()}</section>`;
   }
-  const todo = C.todayActions(state, d), rw = C.reviewWeek(state, d), top = pinned(C.topGoals(state)), m = G.game(state, d), [say, go] = coach(d, todo), acts = goals.filter((g) => g.type === 'action');
+  const todo = C.myActions(state, d), rw = C.reviewWeek(state, d), top = pinned(C.startedGoals(state, d)), m = G.game(state, d), [say, go] = coach(d, todo), acts = goals.filter((g) => g.type === 'action');
   const o = C.overall(state, d), week = C.weekWork(state, C.weekStart(d));
   const good = top.filter((g) => !C.status(g, d).key.includes('late')).length;
   const banner = !rw.reviewed && !rw.early ? `<a class="banner" href="#sunday"><b>${T.updateDue}</b><span>${T.updateDueSub(dayLabel(rw.week), dayLabel(C.addDays(rw.week, 6)))}</span></a>` : '';
@@ -290,7 +342,7 @@ function dashboard(d) {
   const months = [];
   for (let m = 1; m <= 12; m++) {
     const end = C.addDays(m === 12 ? `${C.YEAR + 1}-01-01` : `${C.YEAR}-${String(m + 1).padStart(2, '0')}-01`, -1), at = C.minDate(end, d);
-    if (`${C.YEAR}-${String(m).padStart(2, '0')}-01` <= d) months.push([at, C.overallAt(state, at)]);
+    if (`${C.YEAR}-${String(m).padStart(2, '0')}-01` <= d) months.push([at, C.overallAt(state, at, d)]);
   }
   const active = gridMonths().filter((m) => `${m}-01` <= d).map((m) => {
     let n = 0;
@@ -302,12 +354,13 @@ function dashboard(d) {
     <section class="card coach"><h2>${T.coachTitle}</h2><p class="lead">${esc(say)}</p><div class="row">${go}</div></section>
     <section class="card">${levelBar(m)}<div class="between"><span class="run big-run">${iconSVG('flame')}${T.streakDays(m.streak)}</span><a class="link" href="#progress">${T.seeProgress}</a></div></section>
   </div>
-  <section class="card"><h2>${T.whereYouAre}</h2><p class="muted mark-note"><i></i>${T.markNote}</p>${acts.length ? '' : `<p class="muted">${T.todayNone}</p>`}<div class="goals wide">${top.map((g) => goalHead(g, d)).join('')}</div></section>
+  ${soonCard(C.soonGoals(state, d), d)}
+  ${top.length ? `<section class="card"><h2>${T.whereYouAre}</h2><p class="muted mark-note"><i></i>${T.markNote}</p>${acts.length ? '' : `<p class="muted">${T.todayNone}</p>`}<div class="goals wide">${top.map((g) => goalHead(g, d)).join('')}</div></section>
   <section class="card"><div class="card-top"><div><h2>${T.yearTitle(C.YEAR)}</h2><p class="muted">${T.yearSub}</p></div>
     <p class="legend"><span><i class="k-line"></i>${T.you} <b>${pct(o.pct)}</b></span><span><i class="k-exp"></i>${T.plan} <b>${pct(o.plan)}</b></span></p></div>
     <div class="chart" id="c-year"></div>
     ${table([T.date, T.you], months.map(([m, v]) => [dayLabel(m), pct(v)]))}
-  </section>
+  </section>` : ''}
   ${acts.length ? `<div class="cols">
     <section class="card"><h2>${T.weeksTitle}</h2><p class="muted">${T.weeksSub}</p><div class="chart" id="c-weeks"></div>
       ${table([T.weekCol, T.doneCol, T.plannedCol], dashWeeks(d).filter((b) => b.plan).map((b) => [b.label, b.done, b.plan]))}</section>
@@ -318,14 +371,14 @@ function dashboard(d) {
 }
 
 function dashboardCharts(d) {
-  const top = C.topGoals(state), year = $('#c-year');
+  const top = C.startedGoals(state, d), year = $('#c-year');
   if (year && top.length) {
     const from = top.reduce((a, g) => C.minDate(a, g.from), C.YEAR_START), to = top.reduce((a, g) => C.maxDate(a, g.deadline), C.YEAR_END);
     const pts = [], exp = [];
-    for (let x = from; x < d && x < to; x = C.addDays(x, 7)) pts.push([x, C.overallAt(state, x)]);
+    for (let x = from; x < d && x < to; x = C.addDays(x, 7)) pts.push([x, C.overallAt(state, x, d)]);
     pts.push([C.minDate(d, to), C.overallAt(state, d)]);
-    for (let x = from; x < to; x = C.addDays(x, 7)) exp.push([x, C.planAt(state, x)]);
-    exp.push([to, C.planAt(state, to)]);
+    for (let x = from; x < to; x = C.addDays(x, 7)) exp.push([x, C.planAt(state, x, d)]);
+    exp.push([to, C.planAt(state, to, d)]);
     lineChart(year, { from, to, y0: 0, y1: 1, pts, exp, now: d, fmt: pct, T, label: T.chartYear(pct(pts.at(-1)[1])) });
   }
   if ($('#c-weeks')) barChart($('#c-weeks'), { bars: dashWeeks(d), label: T.weeksTitle });
@@ -356,12 +409,13 @@ function progressView(d) {
 function goalsView(d) {
   const all = C.live(state).filter((g) => g.type === 'result'), used = Object.keys(G.AREAS).filter((a) => all.some((g) => g.area === a));
   if (!used.includes(area)) area = '';
-  const res = pinned(all.filter((g) => !area || g.area === area)), solo = C.topGoals(state).filter((g) => g.type === 'action');
+  const res = pinned(all.filter((g) => g.from <= d && (!area || g.area === area))), solo = C.startedGoals(state, d).filter((g) => g.type === 'action'), later = C.soonGoals(state, d).filter((g) => !area || g.area === area);
   return `<header class="page"><h1>${T.goalsTitle(C.YEAR)}</h1><button class="btn" data-act="new" data-type="result">+ ${T.newGoal}</button></header>
     ${used.length > 1 ? `<div class="filters" role="group" aria-label="${T.fArea}">${['', ...used].map((a) => `<button data-act="area" data-area="${a}" ${a ? `style="--c:${G.COLORS[a]}"` : ''} aria-pressed="${a === area}">${a ? iconSVG(G.AREAS[a]) + T.areas[a] : T.all}</button>`).join('')}</div>` : ''}
-    ${!res.length && !solo.length ? `<p class="muted">${T.goalsEmpty}</p>` : ''}
+    ${!res.length && !solo.length && !later.length ? `<p class="muted">${T.goalsEmpty}</p>` : ''}
     ${res.length ? `<p class="muted mark-note"><i></i>${T.markNote}</p><div class="goals full">${res.map((g) => goalCard(g, d)).join('')}</div>` : ''}
     ${solo.length && !area ? `<section class="block"><h2>${T.noResult}</h2><div class="goals full">${solo.map((g) => `<article class="card goal">${goalHead(g, d)}</article>`).join('')}</div></section>` : ''}
+    ${soonCard(later, d)}
     <section class="block"><h2>${T.ideasTitle}</h2><p class="muted">${T.ideasSub}</p>${plans()}</section>`;
 }
 
@@ -377,10 +431,10 @@ function reviewView(d) {
   }
   const rw = C.reviewWeek(state, d), end = C.addDays(rw.week, 6), at = C.minDate(end, d);
   const res = C.live(state).filter((g) => g.type === 'result' && g.from <= end);
-  const acts = C.live(state).filter((g) => g.type === 'action' && g.perWeek && g.from <= end && g.deadline >= rw.week);
+  const acts = C.live(state).filter((g) => C.isWeekly(g) && startOf(g) <= end && g.deadline >= rw.week);
   const past = [...state.reviews].reverse(), prev = past.find((r) => r.week === rw.week);
   const days = (g) => `<div class="rv"><span class="t">${esc(g.title)}</span><span class="s">${C.countDays(g, rw.week, end)} / ${g.perWeek}</span>
-      <span class="days">${T.week.map((n, i) => { const x = C.addDays(rw.week, i), on = !!g.days?.[x]; return `<button type="button" data-act="tick" data-id="${g.id}" data-d="${x}" aria-pressed="${on}" aria-label="${n} ${dayLabel(x)}" ${x > d || !C.activeOn(g, x) ? 'disabled' : ''}>${n}</button>`; }).join('')}</span></div>`;
+      <span class="days">${T.week.map((n, i) => { const x = C.addDays(rw.week, i), on = !!g.days?.[x]; return `<button type="button" data-act="tick" data-id="${g.id}" data-d="${x}" aria-pressed="${on}" aria-label="${n} ${dayLabel(x)}" ${x > d || !C.activeOn(g, x) || C.upcoming(state, g, x) ? 'disabled' : ''}>${n}</button>`; }).join('')}</span></div>`;
   const solo = acts.filter((a) => !res.some((g) => g.id === a.parent));
   return `<header class="page"><h1>${T.sundayTitle}</h1><p class="muted">${T.weekOf(dayLabel(rw.week), dayLabel(end))} ${rw.reviewed ? T.already : rw.early ? T.early : ''}</p></header>
   ${res.length + acts.length ? `<form id="review" data-week="${rw.week}" data-at="${at}"><p class="lead">${T.sundayHow}</p>
@@ -397,6 +451,15 @@ function reviewView(d) {
 /* ---------- Settings ---------- */
 const langButtons = (full) => LANGS.map(([k, name, abbr]) => `<button type="button" data-act="lang" data-lang="${k}" lang="${strings(k).htmlLang}" aria-label="${name}" aria-pressed="${strings(k) === T}">${full ? name : abbr}</button>`).join('');
 
+const STEPS = [15, 30, 45, 60, 90, 120];
+function wakeCard() {
+  const w = state.settings.wake, d = today(), now = C.wakeAt(state, d), on = now !== null, list = on ? C.clashes(state, d) : [];
+  return `<section class="card" id="wake"><h2>${T.wakeTitle}</h2><p class="muted">${T.wakeSub}</p>
+    ${on ? `<div class="wake-now"><div><span>${T.wakeWeek}</span><b>${C.hhmm(now)}</b></div><div><span>${T.bedWeek}</span><b>${C.hhmm(C.bedAt(state, d))}</b></div></div><p class="muted">${now === C.toMin(w.to) ? T.wakeThere : T.wakeNext(C.hhmm(C.wakeAt(state, C.addDays(C.maxDate(C.weekStart(d), w.start), 7))), dayLabel(C.addDays(C.maxDate(C.weekStart(d), w.start), 7)), w.to, farLabel(C.wakeReached(state)))}</p>${list.map(clashLine).join('')}` : ''}
+    <form id="wake-form" class="wake-form"><div class="two"><label class="stack">${T.wakeFrom}<input type="time" name="from" required value="${on ? C.hhmm(now) : ''}"></label><label class="stack">${T.wakeTo}<input type="time" name="to" required value="${esc(w?.to)}"></label></div>
+      <label class="stack">${T.wakeStep}<select name="step">${STEPS.map((n) => `<option value="${n}" ${n === (w?.step || 60) ? 'selected' : ''}>${T.lasts(n)}</option>`).join('')}</select></label>
+      <p class="err" role="alert"></p><div class="row"><button class="btn">${on ? T.save : T.wakeStart}</button>${on ? `<button type="button" class="btn ghost" data-act="wake-off">${T.wakeStop}</button>` : ''}</div></form></section>`;
+}
 const APK = 'https://github.com/nadiramine1231-lab/trackili-goals/releases/latest/download/trackili.apk';
 function settingsView() {
   const on = pushReady(), quiet = state.settings.quiet;
@@ -413,6 +476,7 @@ function settingsView() {
     <div class="quiet"><label class="switch"><input type="checkbox" id="quiet" ${quiet ? 'checked' : ''}><span>${T.quietTitle}<small>${T.quietSub}</small></span></label>
       <div class="two" ${quiet ? '' : 'hidden'}><label class="stack">${T.quietFrom}<input type="time" id="q-from" value="${esc(quiet?.from || '22:00')}"></label><label class="stack">${T.quietTo}<input type="time" id="q-to" value="${esc(quiet?.to || '07:00')}"></label></div></div>
     <details><summary>${T.preview}</summary><p class="preview"></p></details></section>
+  ${wakeCard()}
   <section class="card"><h2>${T.appTitle}</h2><p class="muted">${native ? T.appVersion(esc(native.version())) : app ? T.inApp : T.appHow}</p>${app ? '' : `<div class="row"><a class="btn" href="${APK}">${T.getApk}</a></div><p class="muted s">${T.apkHelp}</p>`}${!app && installEvt ? `<div class="row"><button class="btn" data-act="install">${T.install}</button></div>` : ''}</section>
   ${logged() ? '' : `<section class="card"><h2>${T.syncTitle}</h2><p class="muted">${T.syncSub}</p>
     <div class="row"><code id="code">${esc(code)}</code><button class="btn ghost" data-act="copy">${T.copy}</button></div>
@@ -483,8 +547,8 @@ const whenSeen = (at) => {
 };
 function personCard(p) {
   return `<li class="card person"><div class="p-top"><i class="g-ic">${iconSVG('user')}</i><div><h2>${esc(p.name || p.user)}</h2><p class="muted">${esc(p.user)} · ${whenSeen(p.seen)}</p></div><b class="g-pct">${pct(p.st.pct)}</b></div>
-    ${p.goals.length ? `${trace(p.st.pct, p.st.exp, p.st.key)}<p class="p-facts"><span>${T.weekDone(p.done)}</span>${p.streak > 1 ? `<span class="run">${iconSVG('flame')}${p.streak}</span>` : ''}${chip({ ...p.st, days: p.st.gap })}</p>
-    <details><summary>${T.openGoals(p.goals.length)}</summary><ul class="p-goals">${p.goals.map((g) => `<li style="--c:${G.colorOf(g)}"><i class="g-ic">${iconSVG(g.icon)}</i><span>${esc(g.title)}</span><b>${pct(g.st.pct)}</b>${trace(g.st.pct, g.st.exp, g.st.key)}</li>`).join('')}</ul></details>` : `<p class="muted">${T.noGoalsYet}</p>`}</li>`;
+    ${p.goals.length ? `${trace(p.st.pct, p.st.exp, p.st.key)}<p class="p-facts"><span>${T.weekDone(p.done)}</span>${p.streak > 1 ? `<span class="run">${iconSVG('flame')}${p.streak}</span>` : ''}${chip({ ...p.st, days: p.st.gap })}</p>${p.hidden ? `<p class="muted s">${T.hiddenGoals(p.hidden)}</p>` : ''}
+    <details><summary>${T.openGoals(p.goals.length)}</summary><ul class="p-goals">${p.goals.map((g) => `<li style="--c:${G.colorOf(g)}"><i class="g-ic">${iconSVG(g.icon)}</i><span>${esc(g.title)}</span><b>${pct(g.st.pct)}</b>${trace(g.st.pct, g.st.exp, g.st.key)}</li>`).join('')}</ul></details>` : `<p class="muted">${p.hidden ? T.hiddenGoals(p.hidden) : T.noGoalsYet}</p>`}</li>`;
 }
 function usersView() {
   const head = `<header class="page"><h1>${T.usersTitle}</h1><button class="btn ghost" data-act="users-load">${T.refresh}</button></header><p class="muted">${T.usersSub}</p>`;
@@ -502,6 +566,7 @@ function need(g, d) {
   const n = C.neededPerWeek(g, d), by = dayLabel(g.deadline);
   if (g.type === 'result') return T.needResult(`${n > 0 ? '+' : ''}${num(n)}${unit(g)}`, by);
   if (C.isOnce(g)) return T.needOnce(by);
+  if (C.isMonthly(g)) return T.needMonth(C.planned(g) - C.doneCount(g, d), by);
   const times = Math.ceil(n * 10) / 10;
   return n > 7 ? T.needTooMuch(Math.ceil(n)) : T.needAction(times, by);
 }
@@ -549,24 +614,31 @@ function goalPage(d) {
   const g = goal(openId());
   if (!g) return `<header class="page"><h1>${T.goalsTitle(C.YEAR)}</h1><a class="btn" href="#goals">${T.back}</a></header>`;
   const st = C.status(g, d), result = g.type === 'result', kids = result ? C.childrenOf(state, g.id) : [], parent = goal(g.parent), f = fmtOf(g);
-  const entries = [...(g.entries || [])].sort((a, b) => (a.d < b.d ? 1 : -1)), habits = kids.filter((a) => a.perWeek);
+  const entries = [...(g.entries || [])].sort((a, b) => (a.d < b.d ? 1 : -1)), habits = kids.filter(C.isWeekly), repeat = kids.filter((a) => !C.isOnce(a));
   const tile = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
   const daysLeft = num(Math.max(0, C.diff(d, g.deadline))), plan = C.expectedAt(g, d), at = C.valueAt(g, d);
   const scale = `<p class="scale">${T.less}<i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i>${T.more}</p>`;
   const top = `<a class="link back" href="${parent ? `#goal/${parent.id}` : '#goals'}">← ${parent ? esc(parent.title) : T.back}</a>
-  <header class="goal-top">${goalIcon(g)}<div><h1>${esc(g.title)}</h1><p class="muted">${g.pin ? `<span class="main-tag">${iconSVG('pin')}${T.mainGoal}</span>` : ''}${parent ? esc(T.forGoal(parent.title)) : esc(g.why || '')}</p></div></header>
+  <header class="goal-top">${goalIcon(g)}<div><h1>${esc(g.title)}${lockMark(g)}${g.ess ? essMark() : ''}</h1><p class="muted">${g.pin ? `<span class="main-tag">${iconSVG('pin')}${T.mainGoal}</span>` : ''}${parent ? esc(T.forGoal(parent.title)) : esc(g.why || '')}</p></div></header>
   <section class="card where"><div><p class="big ${st.key}" aria-label="${pct(st.pct)}"><span>${Math.round(st.pct * 100)}</span><sup>%</sup></p>${chip(st)}</div>
     <div>${trace(st.pct, C.isOnce(g) ? 0 : plan, st.key)}${C.isOnce(g) ? '' : `<p class="muted mark-note"><i></i>${T.markNote}</p>`}
     ${st.key !== 'done' ? `<p class="need"><b>${T.fromNow}</b> ${esc(need(g, d))}.</p>` : ''}${forecastLine(g, d)}
     ${G.weekStreak(g, d) ? `<p class="run big-run">${iconSVG('flame')}${T.streakWeeks(G.weekStreak(g, d))}</p>` : ''}</div></section>`;
   const foot = `<div class="row end">${result ? `<button class="btn ghost" data-act="pin" data-id="${g.id}">${iconSVG('pin')}${g.pin ? T.unpin : T.pinIt}</button>` : ''}<button class="btn ghost" data-act="edit" data-id="${g.id}">${T.edit}</button><button class="btn danger" data-act="delete" data-id="${g.id}">${T.delGoal}</button></div>`;
-  const an = C.isOnce(g) ? null : analysis(g, d);
+  if (soon(g)) {
+    return `<a class="link back" href="${parent ? `#goal/${parent.id}` : '#goals'}">← ${parent ? esc(parent.title) : T.back}</a>
+    <header class="goal-top">${goalIcon(g)}<div><h1>${esc(g.title)}${lockMark(g)}</h1><p class="muted">${parent ? esc(T.forGoal(parent.title)) : esc(g.why || '')}</p></div></header>
+    <section class="card"><p class="lead"><b>${T.startsOn(farLabel(startOf(g)))}</b> · ${T.inDays(C.diff(d, startOf(g)))}</p><p class="muted">${T.soonNote}</p></section>
+    ${result ? `<section class="card"><h2>${T.actions}</h2>${kids.length ? `<ul class="tasks">${kids.map((a) => actionRow(a, d)).join('')}</ul>` : `<p class="muted">${T.noActions}</p>`}<button class="link" data-act="new" data-type="action" data-parent="${g.id}">+ ${T.addAction}</button></section>` : ''}${foot}`;
+  }
+  const an = C.isOnce(g) || C.isMonthly(g) ? null : analysis(g, d);
   const rhythm = `<div class="cols"><section class="card"><h2>${T.weekdayTitle}</h2><p class="muted">${T.weekdaySub}</p><div class="chart" id="c-gweekday"></div></section>
     <section class="card"><h2>${T.focusWeeks}</h2><p class="muted">${T.focusWeeksSub}</p>${(result ? habits : [g]).some((a) => G.minutes(a)) ? '<div class="chart" id="c-gfocus"></div>' : `<p class="none">${T.noFocus}</p>`}</section></div>`;
   if (!result) {
-    return `${top}<div class="tiles">${tile(C.isOnce(g) ? (C.isDoneOn(g, d) ? '1/1' : '0/1') : `${C.doneThisWeek(g, d)}/${g.perWeek}`, C.isOnce(g) ? T.once : T.weekTile)}${tile(num(C.countDays(g, '0000', d)), T.totalDone)}${tile(T.duration(G.minutes(g)), T.focusTotal)}${tile(daysLeft, T.daysLeft)}</div>
+    return `${top}<div class="tiles">${tile(C.isWeekly(g) ? `${C.doneThisWeek(g, d)}/${g.perWeek}` : C.isDoneOn(g, d) ? '1/1' : '0/1', C.isOnce(g) ? T.once : C.isMonthly(g) ? T.monthTile : T.weekTile)}${tile(num(C.countDays(g, '0000', d)), T.totalDone)}${tile(T.duration(G.minutes(g)), T.focusTotal)}${tile(daysLeft, T.daysLeft)}</div>
     <section class="card"><ul class="tasks">${actionRow(g, d)}</ul></section>
-    ${C.isOnce(g) ? '' : `${an.cards}<section class="card"><h2>${T.chartGoal}</h2><p class="legend"><span><i class="k-line"></i>${T.you}</span><span><i class="k-exp"></i>${T.plan}</span></p><div class="chart" id="c-goal"></div></section>
+    ${C.isMonthly(g) ? `<section class="card"><h2>${T.monthlyTitle}</h2><ul class="dues">${C.monthlyDues(g).map((x) => { const ok = C.isDoneOn(g, x); return `<li class="${ok ? 'on' : ''}">${iconSVG(ok ? 'check' : 'clock')}<span>${farLabel(x)}</span></li>`; }).join('')}</ul></section>` : ''}
+    ${!an ? '' : `${an.cards}<section class="card"><h2>${T.chartGoal}</h2><p class="legend"><span><i class="k-line"></i>${T.you}</span><span><i class="k-exp"></i>${T.plan}</span></p><div class="chart" id="c-goal"></div></section>
     <div class="cols">${an.road}${an.pace}</div><div class="cols"><section class="card"><h2>${T.actionWeeks}</h2><p class="muted">${T.weeksSub}</p><div class="chart" id="c-gweeks"></div></section>
     <section class="card"><h2>${T.daysTitle}</h2><div class="chart" id="c-gdays"></div></section></div>${rhythm}`}${facts(g, d, [g])}${foot}`;
   }
@@ -582,7 +654,7 @@ function goalPage(d) {
     <section class="card"><h2>${T.actions}</h2>${kids.length ? `<ul class="tasks">${kids.map((a) => actionRow(a, d)).join('')}</ul>` : `<p class="muted">${T.noActions}</p>`}<button class="link" data-act="new" data-type="action" data-parent="${g.id}">+ ${T.addAction}</button></section>
   </div>
   <div class="cols">${an.road}${an.pace}</div>
-  ${habits.length ? `<section class="card"><h2>${T.eachAction}</h2><p class="muted">${T.eachActionSub}</p>${hbars(habits.map((a) => { const n = C.countDays(a, '0000', d), all = C.planned(a); return [esc(a.title), n / all, T.ofActions(n, all)]; }))}</section>` : ''}
+  ${repeat.length ? `<section class="card"><h2>${T.eachAction}</h2><p class="muted">${T.eachActionSub}</p>${hbars(repeat.map((a) => { const n = C.doneCount(a, d), all = C.planned(a); return [esc(a.title), n / all, T.ofActions(n, all)]; }))}</section>` : ''}
   ${habits.length ? `<div class="cols"><section class="card"><h2>${T.actionsWeeks}</h2><p class="muted">${T.weeksSub}</p><div class="chart" id="c-gweeks"></div></section>
     <section class="card"><h2>${T.daysTitle}</h2><p class="muted">${T.daysSub}</p><div class="chart" id="c-gdays"></div>${scale}</section></div>${rhythm}` : `<section class="card"><h2>${T.actionsWeeks}</h2><p class="muted">${T.noHabits}</p><button class="link" data-act="new" data-type="action" data-parent="${g.id}">+ ${T.addAction}</button></section>`}
   ${entries.length ? `<div class="cols"><section class="card"><h2>${T.monthsTitle}</h2><p class="muted">${T.monthsSub}</p><div class="chart" id="c-gmonths"></div>${table([T.month, T.gainCol], gains.filter((x) => x.gain !== null).map((x) => [monthName(x.m), `${x.gain > 0 ? '+' : ''}${f(x.gain)}`]))}</section>
@@ -593,8 +665,8 @@ const entryRow = (g, e) => `<li><span>${dayLabel(e.d)}</span><b>${num(e.v)}${esc
 
 function goalCharts(d) {
   const g = goal(openId());
-  if (!g) return;
-  const acts = (g.type === 'result' ? C.childrenOf(state, g.id) : [g]).filter((a) => a.perWeek), s = only(acts);
+  if (!g || soon(g)) return;
+  const acts = (g.type === 'result' ? C.childrenOf(state, g.id) : [g]).filter(C.isWeekly), s = only(acts);
   const from = acts.reduce((a, x) => C.minDate(a, x.from), d);
   if (g.type === 'result') goalChart(g, d);
   else if ($('#c-goal')) { const all = C.planned(g); lineChart($('#c-goal'), { from: g.from, to: g.deadline, y0: 0, y1: all, pts: curve(g, d).map(([x]) => [x, Math.min(all, C.countDays(g, '0000', x))]), exp: [[g.from, 0], [g.deadline, all]], now: d, fmt: (v) => num(Math.round(v)), T, label: g.title }); }
@@ -653,7 +725,7 @@ function endFocus(full) {
   save();
   if (full) {
     navigator.vibrate?.([200, 100, 200]);
-    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(T.focusDone, { body: g.title, icon: '/icons/icon-192.png', badge: '/icons/badge.png' }));
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification(T.focusDone, { body: shownName(g.id), icon: '/icons/icon-192.png', badge: '/icons/badge.png' }));
   }
 }
 function focusTick() {
@@ -669,13 +741,16 @@ function focusTick() {
   if (focus.end) focusTick.t = setTimeout(focusTick, 500);
 }
 
-const actionInput = (title = '', f = 3, time = '') => `<li><input name="a-title" maxlength="80" value="${esc(title)}" placeholder="${T.fActionEx}" aria-label="${T.action}"><select name="a-freq" aria-label="${T.fFreq}">${[1, 2, 3, 4, 5, 6, 7, 0].map((n) => `<option value="${n}" ${n === f ? 'selected' : ''}>${T.freq(n)}</option>`).join('')}</select><input type="time" name="a-time" value="${time}" aria-label="${T.fTime}"><button type="button" class="x" data-act="row-del" aria-label="${T.remove}">✕</button></li>`;
+const actionInput = (title = '', f = 3, time = '') => `<li><input name="a-title" maxlength="80" value="${esc(title)}" placeholder="${T.fActionEx}" aria-label="${T.action}"><select name="a-freq" aria-label="${T.fFreq}">${[1, 2, 3, 4, 5, 6, 7, 'm', 0].map((n) => `<option value="${n}" ${n === f ? 'selected' : ''}>${n === 'm' ? T.monthly : T.freq(n)}</option>`).join('')}</select><input type="time" name="a-time" value="${time}" aria-label="${T.fTime}"><button type="button" class="x" data-act="row-del" aria-label="${T.remove}">✕</button></li>`;
 
+const RELS = [0, 15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 420, 480, 540, 600, 660, 720, 780, 840, 900];
 function formSheet({ g = {}, type, parent, idea }) {
   const t = g.type || type, res = C.live(state).filter((x) => x.type === 'result'), par = g.parent || parent || '', on = goal(parent);
   const last = g.deadline || (on && on.deadline > today() ? on.deadline : C.YEAR_END);
   const label = g.id ? T.editTitle : t === 'result' ? T.newGoal : on ? esc(T.actionFor(on.title)) : T.addAction;
-  const when = `<label class="stack">${T.fWhen}<input type="date" name="deadline" required min="${C.addDays(g.from || today(), 1)}" value="${last}"></label>`;
+  const first = g.from || C.maxDate(on?.from || today(), today()), monthly = g.type === 'action' && C.isMonthly(g), rel = g.rel !== undefined;
+  const when = `<div class="two"><label class="stack">${T.fFrom}<input type="date" name="from" required ${g.id ? '' : `min="${today()}"`} value="${first}"></label><label class="stack">${T.fWhen}<input type="date" name="deadline" required min="${C.addDays(first, 1)}" value="${last}"></label><small>${T.fFromHelp}</small></div>`;
+  const priv = `<label class="switch"><input type="checkbox" name="priv" ${g.priv ? 'checked' : ''}><span>${T.privTitle}<small>${T.privSub}</small></span></label>`;
   if (t === 'result') {
     const cell = (name, l, help, v, more) => `<label class="stack">${l}<input name="${name}" value="${esc(v)}" ${more}><small>${help}</small></label>`;
     return `${sheetTop(label)}<form id="goal-form" data-id="${g.id || ''}" data-type="result" novalidate>
@@ -691,17 +766,34 @@ function formSheet({ g = {}, type, parent, idea }) {
       <label class="stack">${T.fWhy}<input name="why" maxlength="120" value="${esc(g.why)}"><small>${T.fWhyHelp}</small></label>
       <label class="stack">${T.fReward}<input name="reward" maxlength="80" value="${esc(g.reward)}"><small>${T.fRewardHelp}</small></label>
       <label class="stack">${T.fArea}<select name="area"><option value="">${T.areaNone}</option>${Object.keys(G.AREAS).map((a) => `<option value="${a}" ${a === g.area ? 'selected' : ''}>${T.areas[a]}</option>`).join('')}</select><small>${T.fAreaHelp}</small></label></div></details>
+    ${priv}
     <p class="err" role="alert"></p><button class="btn wide">${g.id ? T.save : T.create}</button></form>`;
   }
   return `${sheetTop(label)}<form id="goal-form" data-id="${g.id || ''}" data-type="action" novalidate>
     <label class="stack">${T.fAction}<input name="title" maxlength="80" value="${esc(g.title)}" placeholder="${T.fActionEx}"><small>${T.fActionHelp}</small></label>
-    <fieldset><legend>${T.fFreq}</legend><div class="freq">${[1, 2, 3, 4, 5, 6, 7, 0].map((n) => `<label><input type="radio" name="perWeek" value="${n}" ${n === (g.perWeek ?? 3) ? 'checked' : ''}><span>${n || T.once}</span></label>`).join('')}</div><small>${T.fFreqHelp}</small></fieldset>
-    <fieldset><legend>${T.fDays}</legend><div class="freq days-in">${[1, 2, 3, 4, 5, 6, 0].map((w, i) => `<label><input type="checkbox" name="wd" value="${w}" ${g.wd?.includes(w) ? 'checked' : ''}><span>${T.week[i]}</span></label>`).join('')}</div><small>${T.fDaysHelp}</small></fieldset>
-    <div class="two"><label class="stack">${T.fTime}<input type="time" name="time" value="${esc(g.time)}"></label><label class="stack">${T.fDur}<input inputmode="numeric" autocomplete="off" maxlength="3" name="dur" value="${g.dur || ''}" placeholder="45"></label><small>${T.fTimeHelp}</small></div>
+    <fieldset><legend>${T.fFreq}</legend><div class="freq">${[1, 2, 3, 4, 5, 6, 7, 'm', 0].map((n) => `<label><input type="radio" name="perWeek" value="${n}" ${n === (monthly ? 'm' : g.perWeek ?? 3) ? 'checked' : ''}><span>${n === 'm' ? T.monthly : n || T.once}</span></label>`).join('')}</div><small>${T.fFreqHelp}</small></fieldset>
+    <label class="stack" data-month ${monthly ? '' : 'hidden'}>${T.fDom}<input inputmode="numeric" autocomplete="off" maxlength="2" name="dom" value="${g.dom || Number(first.slice(8))}"><small>${T.fDomHelp}</small></label>
+    <fieldset data-days ${monthly ? 'hidden' : ''}><legend>${T.fDays}</legend><div class="freq days-in">${[1, 2, 3, 4, 5, 6, 0].map((w, i) => `<label><input type="checkbox" name="wd" value="${w}" ${g.wd?.includes(w) ? 'checked' : ''}><span>${T.week[i]}</span></label>`).join('')}</div><small>${T.fDaysHelp}</small></fieldset>
+    <fieldset><legend>${T.fMode}</legend><div class="freq modes">${[['fixed', T.modeFixed], ['rel', T.modeRel]].map(([k, l]) => `<label><input type="radio" name="mode" value="${k}" ${rel === (k === 'rel') ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div><small data-rel ${rel ? '' : 'hidden'}>${C.wakeAt(state, today()) === null ? T.relNoPlan : T.relHelp(C.hhmm(C.wakeAt(state, today())))}</small></fieldset>
+    <div class="two"><label class="stack" data-fixed ${rel ? 'hidden' : ''}>${T.fTime}<input type="time" name="time" value="${esc(g.time)}"></label><label class="stack" data-rel ${rel ? '' : 'hidden'}>${T.fRel}<select name="rel">${[...new Set([...RELS, g.rel ?? 60])].sort((a, b) => a - b).map((n) => `<option value="${n}" ${n === (g.rel ?? 60) ? 'selected' : ''}>${n ? T.lasts(n) : T.atWake}</option>`).join('')}</select></label><label class="stack">${T.fDur}<input inputmode="numeric" autocomplete="off" maxlength="3" name="dur" value="${g.dur || ''}" placeholder="45"></label><small>${T.fTimeHelp}</small></div>
     <label class="switch"><input type="checkbox" name="remind" ${g.remind === false ? '' : 'checked'}><span>${T.fRemind}<small>${T.fRemindHelp}</small></span></label>
-    ${on ? `<input type="hidden" name="parent" value="${on.id}">` : `<label class="stack">${T.fParent}<select name="parent"><option value="">${T.fNoParent}</option>${res.map((r) => `<option value="${r.id}" ${r.id === par ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></label>`}
+    ${on ? `<input type="hidden" name="parent" value="${on.id}">` : `<label class="stack">${T.fParent}<select name="parent"><option value="">${T.fNoParent}</option>${res.map((r) => `<option value="${r.id}" ${r.id === par ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></label>${priv}`}
     ${when}
     <p class="err" role="alert"></p><button class="btn wide">${g.id ? T.save : T.createAction}</button></form>`;
+}
+// Khtar 7ta l 3 actions mohimmin
+function essSheet() {
+  const list = C.live(state).filter((g) => g.type === 'action');
+  return `${sheetTop(T.minBtn)}<form id="ess-form"><h2>${T.essTitle}</h2><p class="muted">${T.essSub}</p><ul class="ess-list">${list.map((g) => `<li><label><input type="checkbox" name="ess" value="${g.id}" ${g.ess ? 'checked' : ''}><span><b>${esc(g.title)}</b>${goal(g.parent) ? `<small>${esc(goal(g.parent).title)}</small>` : ''}</span></label></li>`).join('')}</ul><button class="btn wide">${T.save}</button></form>`;
+}
+function limitEss() {
+  const all = $$('#ess-form [name=ess]'), full = all.filter((x) => x.checked).length >= C.MAX_ESS;
+  all.forEach((x) => { x.disabled = full && !x.checked; });
+}
+// Goal b actions: nmes7ouhom m3ah wla nkhelliwhom?
+function delSheet(id) {
+  const g = goal(id), n = C.childrenOf(state, id).length;
+  return `${sheetTop(T.delGoal)}<h2>${esc(g.title)}</h2><p class="lead">${T.delAsk(n)}</p><div class="del-row"><button class="btn wide" data-act="delete-go" data-id="${id}" data-kids="1">${T.delAll(n)}</button><button class="btn ghost wide" data-act="delete-go" data-id="${id}">${T.delKeep(n)}</button><button class="link" data-act="close">${T.cancel}</button></div>`;
 }
 // Jomla li katchre7 l ar9am: "You go from 0 to 3,000 DH before 31 Dec."
 function sayNumbers() {
@@ -723,6 +815,8 @@ function drawSheet() {
   const dlg = $('#dlg');
   if (!sheet) return;
   if (sheet.focus) { dlg.innerHTML = focusSheet(sheet.focus); focusTick(); return; }
+  if (sheet.ess) { dlg.innerHTML = essSheet(); limitEss(); return; }
+  if (sheet.del) { dlg.innerHTML = delSheet(sheet.del); return; }
   dlg.innerHTML = formSheet(sheet);
   sayNumbers();
 }
@@ -753,6 +847,7 @@ let shownRoute = '';
 function render() {
   T = strings(state.settings.lang);
   chrome();
+  if (offerUndo.go) { $('#undo span').textContent = T.tDeleted; $('#undo button').textContent = T.undo; }
   if (loginOpen && $('#login').dataset.lang !== T.htmlLang) { $('#login').dataset.lang = T.htmlLang; drawLogin(); }
   const r = route(), d = today(), view = $('#view');
   if (r !== 'sunday') summary = null;
@@ -783,11 +878,11 @@ function render() {
     void view.offsetWidth;
     view.classList.add('enter');
   }
-  scene?.setLevel(C.live(state).length ? C.overall(state, d).pct : 1);
+  scene?.setLevel(C.startedGoals(state, d).length ? C.overall(state, d).pct : 1);
 }
 
 /* ---------- Actions ---------- */
-let armed = null;
+const setMin = (on) => { state.settings = { ...state.settings, minDay: on ? today() : null, u: Date.now() }; save(); };
 const acts = {
   open: (b) => { location.hash = `goal/${b.dataset.id}`; },
   close: () => $('#dlg').close(),
@@ -834,27 +929,24 @@ const acts = {
   tick: (b) => {
     const g = goal(b.dataset.id), day = b.dataset.d;
     if (!g) return;
-    g.days = g.days || {};
-    const was = C.isOnce(g) ? C.isDoneOn(g, day) : !!g.days[day];
-    if (C.isOnce(g) && was) g.days = {};
-    else if (was) delete g.days[day];
-    else g.days[day] = 1;
+    const on = C.toggle(g, day);
     touch(g);
-    if (!was) { scene?.pulse(); navigator.vibrate?.(18); }
+    if (on) { scene?.pulse(); navigator.vibrate?.(18); }
     save();
     // l focus kayb9a f nefs lbouton mn b3d rendu
     $(`${sheet && $('#dlg').open ? '#dlg' : 'main'} [data-act=tick][data-id="${g.id}"][data-d="${day}"]`)?.focus({ preventScroll: true });
   },
   'del-entry': (b) => { const g = goal(b.dataset.id); g.entries = g.entries.filter((e) => e.d !== b.dataset.d); touch(g); save(); },
-  delete: (b) => {
-    if (armed !== b) { armed = b; b.textContent = T.sure; setTimeout(() => { if (b.isConnected) b.textContent = T.delGoal; armed = null; }, 3500); return; }
-    const g = goal(b.dataset.id);
-    Object.assign(g, { del: true, entries: [], days: {}, mins: {}, why: '', reward: '', pin: false });
-    touch(g);
-    location.hash = g.type === 'action' && goal(g.parent) ? `goal/${g.parent}` : 'goals';
-    save();
-    toast(T.tDeleted);
+  delete: (b) => { const g = goal(b.dataset.id); if (g.type === 'result' && C.childrenOf(state, g.id).length) openSheet({ del: g.id }); else removeGoal(g); },
+  'delete-go': (b) => { $('#dlg').close(); removeGoal(goal(b.dataset.id), !!b.dataset.kids); },
+  undo: () => offerUndo.go?.(),
+  'min-day': () => {
+    if (!C.essentials(state).length) { openSheet({ ess: true, start: true }); return; }
+    setMin(!C.minDayOn(state, today()));
+    $('[data-act=min-day]')?.focus({ preventScroll: true });
   },
+  'ess-open': () => openSheet({ ess: true }),
+  'wake-off': () => { state.settings = { ...state.settings, wake: null, u: Date.now() }; save(); toast(T.tSaved); },
   copy: async () => { try { await navigator.clipboard.writeText(code); toast(T.tCopied); } catch { getSelection().selectAllChildren($('#code')); toast(T.tCopyHand); } },
   export: () => {
     if (native) { native.save(`trackili-${today()}.json`, JSON.stringify(state, null, 1)); return; }
@@ -920,13 +1012,15 @@ async function refreshSub() {
   if (sub) await sendSub(sub).catch(() => {});
 }
 
+const freqFrom = (x, from) => (x === 'm' ? { perWeek: 0, freq: 'month', dom: Number(from.slice(8)) } : { perWeek: Number(x), freq: Number(x) ? 'week' : 'once' });
 function submitGoal(f) {
   const v = Object.fromEntries(new FormData(f)), err = $('.err', f), title = v.title.trim();
   if (!title) { err.textContent = T.eTitle; return; }
   const old = goal(f.dataset.id);
   const g = old || { id: crypto.randomUUID(), type: f.dataset.type, from: today(), ...(f.dataset.type === 'result' ? { entries: [] } : { days: {} }) };
-  if (!v.deadline || v.deadline <= g.from) { err.textContent = T.eDate; return; }
-  const next = { title, deadline: v.deadline };
+  const from = v.from || g.from;
+  if (!v.deadline || v.deadline <= from) { err.textContent = T.eDate; return; }
+  const next = { title, deadline: v.deadline, from };
   if (g.type === 'result') {
     next.why = v.why.trim(); next.icon = v.icon; next.reward = v.reward.trim(); next.area = v.area; next.start = parseNum(v.start || '0'); next.target = parseNum(v.target); next.unit = v.unit.trim();
     if (next.start === null || next.target === null) { err.textContent = T.eNum; return; }
@@ -935,17 +1029,24 @@ function submitGoal(f) {
     const wd = new FormData(f).getAll('wd').map(Number), dur = v.dur.trim() ? parseNum(v.dur) : 0;
     if (dur === null || dur < 0 || dur > 720 || (v.dur.trim() && !Number.isInteger(dur))) { err.textContent = T.eDur; return; }
     next.parent = v.parent || null;
-    next.perWeek = wd.length || Number(v.perWeek);
+    const month = v.perWeek === 'm', dom = month ? parseNum(v.dom) : null;
+    if (month && !(Number.isInteger(dom) && dom >= 1 && dom <= 31)) { err.textContent = T.eDom; return; }
+    next.perWeek = month ? 0 : wd.length || Number(v.perWeek);
+    next.freq = month ? 'month' : next.perWeek ? 'week' : 'once';
     // Les champs li khawyin kaytmes7ou, bach l actions l9dam yb9aw kifma kanou
-    const extra = { wd: wd.length ? wd : null, time: C.toMin(v.time) === null ? null : v.time, dur: dur || null, remind: v.remind ? null : false };
+    const rel = v.mode === 'rel';
+    const extra = { dom, wd: wd.length && !month ? wd : null, rel: rel ? Number(v.rel) : null, time: rel || C.toMin(v.time) === null ? null : v.time, dur: dur || null, remind: v.remind ? null : false };
     for (const [k, x] of Object.entries(extra)) if (x === null) delete g[k]; else next[k] = x;
   }
+  if ('priv' in f.elements) { if (v.priv) next.priv = true; else delete g.priv; }
   Object.assign(g, next);
   touch(g);
+  // Goal t2ekhher: l actions dyalo li mazal ma bdaw kaytb3ouh
+  if (old && g.type === 'result') for (const k of C.childrenOf(state, g.id)) if (k.from < g.from && k.deadline > g.from && !Object.keys(k.days || {}).length) { k.from = g.from; touch(k); }
   if (!old) state.goals.push(g);
   $$('#a-list li', f).forEach((li, i) => {
     const t = $('input', li).value.trim(), time = $('[name=a-time]', li).value;
-    if (t) state.goals.push({ id: crypto.randomUUID(), type: 'action', from: g.from, days: {}, title: t, perWeek: Number($('select', li).value), parent: g.id, deadline: g.deadline, ...(C.toMin(time) === null ? {} : { time }), u: Date.now() + i });
+    if (t) state.goals.push({ id: crypto.randomUUID(), type: 'action', from: g.from, days: {}, title: t, ...freqFrom($('select', li).value, g.from), parent: g.id, deadline: g.deadline, ...(C.toMin(time) === null ? {} : { time }), u: Date.now() + i });
   });
   scene?.pulse();
   $('#dlg').close();
@@ -987,6 +1088,20 @@ document.addEventListener('submit', (e) => {
   if (f.id === 'name-form') { state.settings = { ...state.settings, name: $('#name').value.trim(), u: Date.now() }; save(); toast(T.tSaved); }
   if (f.id === 'pass-form') callLogin({ user: account(), ...Object.fromEntries(new FormData(f)) }).then((r) => { if (r.error) $('.err', f).textContent = loginError(r.error); else { f.reset(); $('.err', f).textContent = ''; toast(T.tPass); } });
   if (f.id === 'review') submitReview(f);
+  if (f.id === 'wake-form') {
+    const v = Object.fromEntries(new FormData(f));
+    if (C.toMin(v.from) === null || C.toMin(v.to) === null) { $('.err', f).textContent = T.eWake; return; }
+    state.settings = { ...state.settings, wake: C.newWake(v.from, v.to, Number(v.step), today()), u: Date.now() };
+    save();
+    toast(T.tSaved);
+  }
+  if (f.id === 'ess-form') {
+    const on = new FormData(f).getAll('ess').slice(0, C.MAX_ESS), start = sheet?.start && on.length;
+    for (const g of C.live(state)) if (g.type === 'action' && !!g.ess !== on.includes(g.id)) { g.ess = on.includes(g.id); touch(g); }
+    $('#dlg').close();
+    if (start) setMin(true); else save();
+    toast(T.tSaved);
+  }
   if (f.id === 'entry') {
     const v = parseNum($('#entry-v').value), g = goal(openId());
     if (v === null) { toast(T.eNumber); return; }
@@ -1010,9 +1125,16 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'entry-v') entryDraft = e.target.value;
   if (e.target.id === 'note') draftNote = e.target.value;
 });
+function formMode(f) {
+  const month = f.elements.perWeek.value === 'm', rel = f.elements.mode.value === 'rel';
+  $('[data-month]', f).hidden = !month; $('[data-days]', f).hidden = month; $('[data-fixed]', f).hidden = rel;
+  $$('[data-rel]', f).forEach((x) => { x.hidden = !rel; });
+}
 document.addEventListener('change', async (e) => {
   // Ayam m7eddin w "ch7al mn nhar" kaymchiw m3a ba3dhom
   const gf = e.target.closest('#goal-form');
+  if (e.target.name === 'ess') limitEss();
+  if (gf && ['perWeek', 'wd', 'mode'].includes(e.target.name)) setTimeout(() => formMode(gf));
   if (gf && e.target.name === 'wd') { const n = $$('[name=wd]:checked', gf).length; if (n) $(`[name=perWeek][value="${n}"]`, gf).checked = true; }
   if (gf && e.target.name === 'perWeek') $$('[name=wd]', gf).forEach((x) => { x.checked = false; });
   if (['quiet', 'q-from', 'q-to'].includes(e.target.id)) {

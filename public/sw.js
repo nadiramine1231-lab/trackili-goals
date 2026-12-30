@@ -1,5 +1,5 @@
 // Service worker: l'app khdama offline + notifications.
-const CACHE = 'trackili-v11';
+const CACHE = 'trackili-v12';
 const SHELL = ['/', '/style.css', '/fonts/archivo-latin.woff2', '/app.js', '/core.js', '/game.js', '/i18n.js', '/charts.js', '/logo.js', '/icons.js', '/scene.js', '/vendor/three.module.min.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

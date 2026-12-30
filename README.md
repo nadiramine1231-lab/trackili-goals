@@ -52,5 +52,5 @@ L'app Android (`android/`) fiha les fichiers dyal `public/` dakhel l'APK, w katk
 | `netlify/functions/login.mjs` | Compte w mot de passe |
 | `netlify/functions/sync.mjs` | Sauvegarde online |
 | `netlify/functions/push.mjs` | Abonnement notifications |
-| `netlify/functions/reminders.mjs` | Kaydour kola sa3a w kaysifet notifications |
+| `netlify/functions/reminders.mjs` | Kola 5 d9aye9: messages w reminders f wa9t kola action |
 | `test/` | Les tests |

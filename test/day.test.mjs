@@ -61,8 +61,8 @@ test('nhari: tertib, daba, li jaya, li fatet', () => {
 
 test('merra we7da: l wa9t dyal akhir nhar safi', () => {
   const g = act('x', { perWeek: 0, time: '10:00', deadline: '2027-03-05' });
-  assert.equal(C.startOn(g, '2027-03-04'), null);
-  assert.equal(C.startOn(g, '2027-03-05'), 600);
+  assert.equal(C.startOn(st([g]), g, '2027-03-04'), null);
+  assert.equal(C.startOn(st([g]), g, '2027-03-05'), 600);
 });
 
 test('sa3at sokat, 7ta 3la nos lil', () => {
@@ -154,7 +154,7 @@ test('sync: copie wa7da dyal data l9dima, w champs jdad kaydouzou', async () => 
   await mem.setJSON(`state/${user}`, old);
   await put(st([act('old', { time: '18:00', wd: [1], u: 2 })]));
   await put(st([]));
-  assert.deepEqual(await mem.get(`backup/2.1/${user}`), old);
+  assert.deepEqual(await mem.get(`backup/2.2/${user}`), old);
   const a = st([act('g', { time: '18:00', u: 5 })]), b = st([act('g', { u: 3 })]);
   assert.equal(C.merge(a, b).goals[0].time, '18:00');
   assert.equal(C.merge(b, a).goals[0].time, '18:00');
