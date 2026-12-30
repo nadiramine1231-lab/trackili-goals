@@ -79,6 +79,8 @@ public class MainActivity extends Activity {
         if (!place(i).isEmpty()) web.evaluateJavascript("location.hash=" + JSONObject.quote(place(i)), null);
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
+    // Mlli nrej3o l l'app w kayna version jdida, kanbdaw biha nichan (machi ila kan l'user kaykhtar fichier)
+    @Override protected void onStart() { super.onStart(); if (files.fresh && picking == null && saving == null) recreate(); }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }

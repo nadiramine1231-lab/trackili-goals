@@ -24,12 +24,13 @@ adb root; sleep 3; adb wait-for-device
 adb shell pm grant $app android.permission.POST_NOTIFICATIONS
 adb shell am force-stop $app
 dir=/data/data/$app/shared_prefs; now=$(adb shell date +%s | tr -d '\r')
-printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><string name="plan">[{&quot;id&quot;:1,&quot;at&quot;:%s000,&quot;title&quot;:&quot;Good morning&quot;,&quot;body&quot;:&quot;Goal test&quot;,&quot;place&quot;:&quot;#goals&quot;}]</string></map>\n' "$((now - 5))" > reminders.xml
+printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><string name="plan">[{&quot;id&quot;:1,&quot;at&quot;:%s000,&quot;title&quot;:&quot;💪 Good morning&quot;,&quot;body&quot;:&quot;Goal test&quot;,&quot;place&quot;:&quot;#goals&quot;}]</string></map>\n' "$((now - 5))" > reminders.xml
 adb push reminders.xml $dir/reminders.xml
 owner=$(adb shell stat -c %u /data/data/$app | tr -d '\r'); adb shell "chown $owner:$owner $dir/reminders.xml; restorecon $dir/reminders.xml"
 adb shell am broadcast --include-stopped-packages -n $app/.Reminder
 sleep 4
 adb shell dumpsys notification --noredact | grep -q "Goal test" || fail "notification ma banetch"
+adb shell dumpsys notification --noredact | grep "goals2" | grep -q "android.resource://$app/" || fail "bla son dyalna"
 adb shell cmd statusbar expand-notifications; sleep 2; shot notification
 adb logcat -d > logcat.txt
 grep -A15 "FATAL EXCEPTION" logcat.txt | grep -q "$app" && fail crash

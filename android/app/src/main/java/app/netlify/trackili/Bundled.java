@@ -25,6 +25,7 @@ class Bundled {
     final String origin;
     private final Context app;
     private final SharedPreferences prefs;
+    volatile boolean fresh; // version jdida wajda
     private final File dir; // null = dyal l'APK
 
     Bundled(Context c) {
@@ -87,6 +88,7 @@ class Bundled {
                 prefs.edit().putString("id", id).putInt("tries", 0).commit();
                 File[] old = root().listFiles();
                 if (old != null) for (File f : old) if (!f.equals(next) && !f.equals(dir)) wipe(f);
+                fresh = true;
                 Log.i(MainActivity.TAG, "UPDATE_READY " + id);
             } catch (Exception e) { Log.w(MainActivity.TAG, "update: " + e.getMessage()); }
         }).start();
